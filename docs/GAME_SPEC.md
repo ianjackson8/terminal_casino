@@ -1,6 +1,6 @@
 # Terminal Casino — Game Plugin Spec
 
-**Status:** v1.0, frozen · 2026-11-19
+**Status:** v1.1 draft · 2026-11-19 (v1.0 frozen 2026-11-19; v1.1 adds §3.6, Remote players, which is optional)
 **Applies to:** every game installed under `plugins/`
 
 This document defines what a game must do to plug into Terminal Casino, and how it should look and feel once it's in. Sections marked **MUST** are enforced by the casino or will break things if ignored. **SHOULD** items are house style.
@@ -114,14 +114,17 @@ A module-level dict:
 | `version` | `str` | yes | Semver release, `"MAJOR.MINOR.PATCH"`. The source of truth for the game's version; must match its git tag, if it has one (see §2.1). |
 | `author` | `str` | no | Credit line. |
 | `rules` | `dict` | no | The table rules the game accepts, so the casino can run it at several tables (see §3.5). Requires `run()` to take `table`. |
+| `multiplayer` | `dict` | no | *(v1.1)* Remote players the game can seat: `{"mode": "seats" \| "shared", "max_remote": int}` (see §3.6). Requires `run()` to take `remote`. |
 
 The loader falls back to the directory name for `name`, `""` for `description`, and `0.0` for `min_bet`. Don't rely on those fallbacks.
 
 ### 3.2 `run()`
 
 ```python
-def run(player_name: str, balance: float, table: dict | None = None) -> float: ...
+def run(player_name: str, balance: float, table: dict | None = None, remote=None) -> float: ...
 ```
+
+`remote` is new in v1.1 and optional (§3.6). The casino only passes it to a game that declares `multiplayer` and whose `run()` has a `remote` parameter.
 
 - **Input:** the player's name and their whole current casino balance. Games that support tables also get `table` (see §3.5). The casino only passes `table` to a `run()` that has a `table` parameter, so two-argument games keep working.
 - **Return:** the player's balance when they leave the table, as a `float`.
@@ -149,7 +152,7 @@ Because Ctrl-C rolls the balance back, any winnings since the game started are l
 - **MUST NOT** create money: no rebuys, credit, or free-chip bonuses for the human player inside a game. Topping up the wallet is the casino's job.
 - **MUST NOT** load a saved balance for the human player when running as a plugin. If the game has its own save/load, turn it off, or only use it for non-money state, in plugin mode.
 - Bots and AI opponents may have their own bankrolls. Only the human player's balance crosses the plugin boundary.
-- Single human seat: the casino has one player. Multi-seat games seat `player_name` and may fill other seats with bots.
+- Single human seat: the casino has one human player. Multi-seat games seat `player_name` and may fill other seats with bots. From v1.1, games that opt in may also seat **remote players** (§3.6); their money follows §3.6's rules, not this section's.
 
 ### 3.5 Tables
 
@@ -199,6 +202,106 @@ PLUGIN_META = {
 - **MUST NOT:** write table settings back to the game's own files.
 - **SHOULD:** show the table name and limits on screen, e.g. "High Roller · $100–$5,000" in the header.
 - Adding a rule is a MINOR version bump. Removing or renaming one is MAJOR, because tables configured with it will stop opening.
+
+### 3.6 Remote players *(v1.1, optional)*
+
+A **remote player** is a player who isn't at the keyboard: in 1.2, a Claude Code session playing through the casino's MCP server (see [MULTIPLAYER.md](MULTIPLAYER.md)). The casino does the joining, approving, profiles and wallets. The game does what it already does for its human player: deals them in, takes their decisions, and settles their bets. A game that doesn't declare `multiplayer` is unaffected.
+
+**Declaring it:**
+
+```python
+PLUGIN_META = {
+    ...,
+    "multiplayer": {"mode": "seats", "max_remote": 3},
+}
+```
+
+| Key | Meaning |
+|---|---|
+| `mode` | `"seats"`: players take turns at their own seat (Blackjack, Hold'em). `"shared"`: everyone bets during a betting window, then one outcome settles every bet (Roulette, Craps, Baccarat). |
+| `max_remote` | The most remote players the game can seat at once, 1–7. Each table can lower it (§6, `remote_seats`). |
+
+**The `remote` argument** is an object the casino passes to `run()`. Games use it through these methods only, and **MUST NOT** import `casino.*` to get it, since it's duck-typed. When `remote` is `None` (no table seats open, or the game is running standalone), the game plays exactly as before.
+
+*Players.* All amounts are dollars as `float`.
+
+| Member | Meaning |
+|---|---|
+| `remote.players` | The seated remote players, a list of `RemotePlayer`. |
+| `remote.seat_changes()` | Who has joined or asked to leave since the last call: a list of `{"type": "join" \| "leave", "player": RemotePlayer}`. **Call it at every round boundary** (before betting), and only seat or unseat players there. |
+| `remote.turn_seconds` | The table's turn clock, in seconds. |
+| `RemotePlayer.id` | Stable id for this visit. |
+| `RemotePlayer.name`, `.label` | The player's chosen name, and how to show it (`"Ada (AI)"`). Show `label`. |
+| `RemotePlayer.balance` | Their wallet as of the last settle. Read-only: it only changes through `settle`. |
+
+*Decisions,* for anything one player decides (a bet, hit or stand, a raise, rolling the dice):
+
+```python
+ticket = remote.ask(player.id, view, options, default)
+while not ticket.done():          # keep the screen alive: "Ada (AI) is thinking… 12s"
+    redraw(); handle_human_keys(); time.sleep(0.1)
+answer = ticket.answer            # e.g. {"action": "hit"} or {"action": "bet", "amount": 25}
+```
+
+| Argument / member | Meaning |
+|---|---|
+| `view` | A JSON-serializable dict of everything **that seat** can see right now, and nothing else (see Fair play). It always has `"phase"` (e.g. `"bet"`, `"play"`, `"shoot"`); everything else is up to the game, and is documented in the game's README. |
+| `options` | The legal moves: a list of `{"action": str, "label": str}`, plus `"min"`/`"max"` for one that takes an amount. |
+| `default` | The move made if the clock runs out or the player disconnects: the safe one (stand, check, fold, no bet, roll). Must be one of `options`. |
+| `ticket.done()` | `True` once there's an answer (or the clock ran out). Never blocks. |
+| `ticket.answer` | The answer. The casino has already checked it's one of `options` and that any amount is within its `min`/`max`. On a timeout it's `default`. |
+| `ticket.timed_out`, `ticket.seconds_left` | For the "thinking" countdown and the table log. |
+
+*Betting windows,* for `shared` games, where everyone bets at once:
+
+```python
+window = remote.open_betting(view, seconds, validate)
+while not (window.all_ready() or window.seconds_left <= 0 or human_pressed_spin()):
+    redraw(); handle_human_keys(); time.sleep(0.1)
+bets = window.close()             # {player_id: [bet, ...]}: what each remote player has on the table
+```
+
+| Argument / member | Meaning |
+|---|---|
+| `view` | As above. For a shared game it should list the bet kinds and their payouts. |
+| `validate(player_id, bets) -> str \| None` | The game's check for a submitted list of bets: return an error message to refuse it, or `None` to accept it. The game decides what a bet looks like (document it in the README), and **MUST** refuse bets the table doesn't allow, ones outside the table limits, and a total over the player's balance. A refused list doesn't replace the player's earlier accepted bets. |
+| `window.bets` | Each player's accepted bets so far, so the felt can show them as they arrive. |
+| `window.all_ready()` | Every seated remote player has said they're done. |
+| `window.close()` | Ends betting and returns the final bets. A player who didn't bet has `[]`. |
+
+*Money.* A remote player's wallet only changes when the game settles a round:
+
+```python
+remote.settle(player.id, net, note)   # net: +40.0, -25.0 or 0.0 for this round, e.g. note "Blackjack 21 vs 19"
+```
+
+- **MUST:** settle each remote player once at the end of every round they had money in, with their net result for that round. Bets are taken out of `RemotePlayer.balance` only on paper until then.
+- **MUST:** never let a remote player risk more than their balance; `settle` raises `ValueError` if a loss is bigger than the balance.
+- **MUST NOT:** create money for a remote player: no bonuses or credit, same as the human (§3.4).
+- A round that's never settled is **void**: if the game crashes or the human presses Ctrl-C mid-round, remote players' money doesn't move.
+- *Hold'em and other stack games:* the stack a remote player sits down with comes out of their balance on paper, like the human's. Settle each hand's net.
+
+*Talking.*
+
+| Member | Meaning |
+|---|---|
+| `remote.event(text)` | Something every remote player should hear about (`"Dealer reveals 10♦: 20"`, `"Ada (AI) stands on 19"`, `"Seven out"`). They get these with their next turn, so a remote player can follow the table. Send roughly what the game puts in its own table log. |
+| `remote.messages()` | Chat from remote players since the last call, `[(player_id, text)]`. Show it in the game's table log, styled as chat. |
+
+**Fair play.**
+- **MUST:** `view` only contains what that seat could see at a real table: its own cards, face-up cards, the board, the pot, stacks, bets on the felt. **Never** the shoe or deck order, the dealer's hole card, another player's hole cards, or a result before it's revealed.
+- **MUST:** apply the same table limits and rules to remote players as to the human.
+- **MUST NOT:** let a remote player's decision decide the human's, or the reverse.
+
+**At the table.**
+- **MUST:** show every seated remote player: `label`, their stack or balance, their bets, and "thinking… 12s" while a ticket is open. Use one consistent colour for remote players (magenta, in the house palette).
+- **MUST:** keep the human's keys working while waiting on a ticket or a window: at least Esc/Q (leave) and `?`.
+- **MUST:** show joins, leaves, timeouts and chat in the table log.
+- **SHOULD:** let the human end a betting window early (e.g. `Space` to spin once the human has bet). Remote players who haven't finished keep what they'd placed by then.
+- When the human leaves, `run()` returns as usual. The casino stands the remote players up, and their settled money stays settled. A remote player asking to leave mid-round stays until the round boundary.
+- **Leaving with bets still working** (e.g. Craps contract bets): the game plays them out or takes them down by its own rules before standing the player up, and settles the result.
+
+**Testing without Claude.** `python -m casino.remote_sim <game> [--table NAME] [--players 2]` runs the game with simulated remote players. They make random legal moves after random delays, sometimes time out, send chat, and join and leave between rounds. It also checks that `settle` is called correctly and that `view` never changes in ways that suggest hidden information. Run it before tagging a multiplayer release.
 
 ---
 
@@ -371,6 +474,7 @@ The casino's `game_settings.json` holds the casino's settings and its **tables**
 - A table whose `id` is the plugin key is that game's original table. Its stats stay under the plain game name, so adding more tables doesn't split the history.
 - A table that fails validation isn't opened, and the reason is logged in the Casino Floor. Causes include an unknown rule, a bad value, `max_bet < min_bet`, a duplicate id, or a game that can't take tables. The game's other tables still open.
 - Stats are kept per table ("Blackjack · High Roller") and totalled per game on the Stats page.
+- *(v1.1)* A table of a multiplayer game (§3.6) may also set `remote_seats` (how many remote players it seats: 0 closes it to them; default and maximum: the game's `max_remote`) and `turn_seconds` (the turn clock: 15–300, default 60). These are the casino's settings, not game rules, so games don't declare them.
 
 Older configs may contain `plugin_overrides`, which tables replaced. It was removed in 1.0, and the casino drops it on load.
 
@@ -442,6 +546,7 @@ Run it from the casino root. It prints a report for each game and a verdict: **R
 | `run` exists and accepts `(player_name, balance)` | error | §3.2 |
 | `rules` (if declared) is well-formed: types, labels, choices, bounds, valid defaults | error | §3.5 |
 | `rules` declared but `run()` has no `table` parameter | error | §3.5 |
+| `multiplayer` (if declared) has a valid `mode` and a `max_remote` of 1–7, and `run()` has a `remote` parameter | error | §3.6 |
 | Each configured table: valid id (unique), name, `min_bet`, `max_bet >= min_bet`, only declared rules with valid values, game accepts tables *(checked at startup, on save, and by the dev check; a bad table is skipped, not the whole game)* | error | §6 |
 | `plugin.py` imports without raising, exiting, printing or calling `input()` | error | §4.4 |
 | No heavy modules (PyTorch, NumPy, Matplotlib, pandas…) imported at module level | error | §4.4 |
@@ -468,6 +573,8 @@ The automated check can't play the game. Before enabling a game, also confirm:
 - [ ] A forced exception inside the game shows the error in the lobby and rolls the balance back.
 - [ ] `sys.exit` / `quit` can't be reached from `run()` (follow up any "Exits in game code" warnings).
 - [ ] All file reads and writes are relative to the plugin dir; nothing new appears in the casino root.
+- [ ] *(Multiplayer games)* `python -m casino.remote_sim <game>` plays 50 rounds cleanly with 1 and with `max_remote` players, including timeouts and players leaving mid-round.
+- [ ] *(Multiplayer games)* Every `view` was read once by hand for hidden information.
 - [ ] The balance can never go negative, and no money is created for the human player.
 - [ ] Usable at 80×24 and at ≥100 columns with the side panel.
 - [ ] If it supports tables: a bet below `min_bet` or above `max_bet` is refused, and every declared rule visibly changes play.

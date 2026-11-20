@@ -40,6 +40,8 @@ def table(profiles: List, current=None, limit: Optional[int] = None, wide: bool 
     for i, p in enumerate(shown, 1):
         rank, style = MEDALS.get(i, (str(i), "grey62"))
         name = Text(esc(p.name), "bold")
+        if getattr(p, "is_agent", False):
+            name.append(" (AI)", "magenta")
         if current is not None and p is current:
             name.append("  ◀ you", "cyan")
         if p.loan:

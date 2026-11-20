@@ -7,9 +7,9 @@ Author: Ian Jackson
 
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Callable, Dict, List
+from typing import Callable, Dict, List, Optional
 
-from casino.compliance import accepts_table, check_plugin
+from casino.compliance import accepts_remote, accepts_table, check_plugin
 
 # log(level, message) with level "error" (game blocked) or "warn" (loaded, with warnings)
 LogFn = Callable[[str, str], None]
@@ -27,6 +27,8 @@ class Plugin:
     warnings: List[str] = field(default_factory=list)
     rules: dict = field(default_factory=dict)      # PLUGIN_META["rules"]: table rules the game accepts
     accepts_table: bool = False                     # run() takes a `table` argument
+    multiplayer: Optional[dict] = None              # PLUGIN_META["multiplayer"] (GAME_SPEC §3.6)
+    accepts_remote: bool = False                    # run() takes a `remote` argument
 
 
 @dataclass
@@ -80,5 +82,7 @@ def discover_plugins(plugins_dir: Path, log: LogFn = _default_log, blocked: List
             warnings=warnings,
             rules=meta.get("rules") or {},
             accepts_table=accepts_table(report.module.run),
+            multiplayer=meta.get("multiplayer"),
+            accepts_remote=accepts_remote(report.module.run),
         ))
     return found

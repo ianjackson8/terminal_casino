@@ -22,18 +22,21 @@ from casino.pages import intro_page, settings_page, stats_page
 from casino.profiles import Profile, ProfileStore
 from casino.session import Player
 from casino.tables import build_tables, open_tables
-from casino.tui import esc, make_ui, money, net_text
+from casino.table_server import TableServer
+from casino.tui import WAKE, esc, make_ui, money, net_text
 
 ROOT = Path(__file__).parent
 SETTINGS_FILE = ROOT / "game_settings.json"
 PLUGINS_DIR = ROOT / "plugins"
 PROFILES_DIR = ROOT / "profiles"
+RUN_DIR = ROOT / "run"
 DEFAULTS = {
     "init_balance": 100.0,
     "autosave": True,
     "allow_rebuy": True,        # the loan shark offers a loan when you can't afford any table
     "loan_amount": 500,
     "loan_rounds": 10,          # rounds (table visits) until the loan is due
+    "auto_approve_agents": False,   # let returning AI players sit down without asking (docs/MULTIPLAYER.md)
     "enabled_plugins": [],      # optional game order in the lobby; empty = discovery order
     "tables": [],               # extra tables per game (stakes + rules); see docs/GAME_SPEC.md §6
     "disabled_tables": [],      # table ids hidden from the lobby (toggled in Settings)
@@ -93,6 +96,9 @@ def sign_in(ui, store: ProfileStore, settings: dict) -> Player:
             ui.log(f"[yellow]Couldn't read the saved profile for {esc(name)} — moved it to {esc(moved.name)}.[/]")
             ui.error(str(err))
             profile = None
+        if profile is not None and profile.is_agent:
+            ui.error(f"{profile.name} is an AI player's profile. Pick another name.")
+            continue
         if profile is not None:
             ui.log(f"Welcome back, [bold]{esc(profile.name)}[/]. Your balance is [green]{money(profile.balance)}[/].")
             return Player(profile, returning=True)
@@ -133,18 +139,19 @@ def summary_table(player: Player) -> Table:
     return table
 
 
-def run_table(ui, table, player: Player) -> bool:
+def run_table(ui, table, player: Player, server: TableServer = None) -> bool:
     '''Hand the terminal to a game at one of its tables, then take it back with the new balance.'''
     plugin = table.plugin
     balance_before = player.balance
     started = time.monotonic()
+    remote = server.attach(table) if server is not None else None
     ui.stop()
     error = None
     try:
-        if plugin.accepts_table:
-            result = plugin.run(player.name, player.balance, table=table.to_run_arg())
-        else:
-            result = plugin.run(player.name, player.balance)
+        kwargs = {"table": table.to_run_arg()} if plugin.accepts_table else {}
+        if remote is not None:
+            kwargs["remote"] = remote            # AI players at this table (GAME_SPEC §3.6)
+        result = plugin.run(player.name, player.balance, **kwargs)
         player.balance = max(0.0, float(result))
     except (KeyboardInterrupt, EOFError):
         player.balance = balance_before
@@ -153,6 +160,8 @@ def run_table(ui, table, player: Player) -> bool:
         player.balance = balance_before
         error = err
     finally:
+        if server is not None:
+            server.detach()
         ui.start()
 
     label = table.label
@@ -204,7 +213,19 @@ def lobby_options(lobby, rebuy: bool, autosave: bool, in_debt: bool = False) -> 
     return options
 
 
-def lobby_loop(ui, all_plugins: list, settings: dict, store: ProfileStore, player: Player) -> None:
+def approve_joins(ui, server: TableServer) -> None:
+    '''Ask the host about each AI player waiting to sit down.'''
+    for agent in server.pending():
+        who = "a new player" if agent.new else f"back again with {money(agent.profile.balance)}"
+        answer = ui.choose(f"[bold magenta]{esc(agent.label)}[/] — {who} — wants to join you at "
+                           f"[bold]{esc(server.table_name(agent.table_id))}[/].",
+                           [("y", "y", "Let them sit"), (("n", "esc"), "n", "Not now")])
+        server.approve(agent, answer == "y")
+        ui.log(f"[magenta]{esc(agent.label)}[/] " + ("can sit down with you." if answer == "y" else "was turned away."))
+
+
+def lobby_loop(ui, all_plugins: list, settings: dict, store: ProfileStore, player: Player,
+               server: TableServer = None) -> None:
     lobby = ui.lobby = Lobby(open_tables(load_tables(all_plugins, settings), settings))
     all_games = [p.name for p in all_plugins]
     achieve = lambda **event: achievements.check(ui, player, all_games=all_games, **event)   # noqa: E731
@@ -227,8 +248,14 @@ def lobby_loop(ui, all_plugins: list, settings: dict, store: ProfileStore, playe
             save_player(ui, store, player, quiet=True)
         rebuy = can_rebuy(player, tables, settings)
         in_debt = player.profile.loan is not None and player.balance > 0
+        if server is not None and server.pending():
+            approve_joins(ui, server)
+            continue
         action = ui.choose("[bold red]Out of chips[/]" if rebuy else "[bold]Lobby[/]",
-                           lobby_options(lobby, rebuy, autosave, in_debt))
+                           lobby_options(lobby, rebuy, autosave, in_debt),
+                           wake=(lambda: bool(server.pending())) if server is not None else None)
+        if action == WAKE:
+            continue
 
         if action in ("left", "right"):
             step = -1 if action == "left" else 1
@@ -277,7 +304,7 @@ def lobby_loop(ui, all_plugins: list, settings: dict, store: ProfileStore, playe
                 ui.error(f"{table.label} needs at least {money(table.min_bet)} — you have {money(player.balance)}.")
                 continue
             before = player.balance
-            if run_table(ui, table, player):
+            if run_table(ui, table, player, server):
                 delta = player.balance - before
                 bar.after_round(ui, player, delta)
                 achieve(kind="round", delta=delta, before=before, min_bet=table.min_bet)
@@ -286,6 +313,25 @@ def lobby_loop(ui, all_plugins: list, settings: dict, store: ProfileStore, playe
 
 
 #== Main ==#
+
+def start_table_server(ui, store: ProfileStore, settings: dict, player: Player):
+    '''Let AI players join through casino_mcp.py (docs/MULTIPLAYER.md). The casino works without it.'''
+    server = TableServer(store, settings, tables=lambda: ui.lobby.tables if ui.lobby is not None else [],
+                         run_dir=RUN_DIR, log=ui.log, wake=ui.refresh)
+    server.host = player.name
+    try:
+        server.start()
+    except OSError as err:
+        ui.log(f"[yellow]AI players can't join this visit: {esc(err)}[/]")
+        return None
+
+    def where(agent) -> str:
+        table = server.table_name(agent.table_id)
+        return {"pending": "asking to join", "approved": f"waiting at {table}", "seated": f"at {table}"}[agent.status]
+
+    ui.ai_players = lambda: [(a.label, a.profile.balance, where(a)) for a in server.players()]
+    return server
+
 
 def log_to(ui):
     colour = {"error": "red", "warn": "yellow", "info": "green"}
@@ -299,7 +345,7 @@ def main() -> None:
     settings = load_settings()
     store = ProfileStore(PROFILES_DIR)
     ui = make_ui()
-    player = None
+    player = server = None
     try:
         ui.start()
         # games travel with the release: install any this version is missing (first launch of a clone)
@@ -314,11 +360,14 @@ def main() -> None:
         ui.regulars = store.all()
         player = sign_in(ui, store, settings)
         ui.player = player
-        lobby_loop(ui, all_plugins, settings, store, player)
+        server = start_table_server(ui, store, settings, player)
+        lobby_loop(ui, all_plugins, settings, store, player, server)
     except (KeyboardInterrupt, EOFError):
         if player is not None and settings.get("autosave", True) and player.dirty:
             save_player(ui, store, player, quiet=True)
     finally:
+        if server is not None:
+            server.stop()
         ui.stop()
 
     if player is not None:

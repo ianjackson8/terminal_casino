@@ -1,0 +1,520 @@
+'''
+The table server: lets AI players (Claude Code sessions, through casino_mcp.py) join the casino.
+
+It listens on 127.0.0.1 only, on a random port, and writes the port and a fresh token to
+run/table_server.json (mode 600) for the MCP server to read. One JSON object per line each way:
+
+    → {"id": 7, "token": "…", "player": "p_3f9a…", "op": "act", "args": {"action": "hit"}}
+    ← {"id": 7, "ok": true, "result": {"accepted": true}}
+
+It also is the *backend* of the `remote` object a game gets (casino/remote.py): it hears about
+turns, betting windows, events and settles, and passes them on to each AI player.
+See docs/MULTIPLAYER.md.
+
+Author: Ian Jackson
+'''
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import secrets
+import socketserver
+import threading
+import time
+from collections import deque
+from pathlib import Path
+from typing import Callable, Dict, List, Optional
+
+from casino.profiles import Profile
+from casino.remote import RemotePlayer, RemoteTable
+from casino.tables import bet_range, rules_summary
+from casino.tui import money
+
+NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 ._'-]{0,22}[A-Za-z0-9.]$")
+WAIT_MAX = 30.0
+CHAT_GAP = 5.0
+
+
+class Agent:
+    def __init__(self, profile: Profile, new: bool):
+        self.id = "p_" + secrets.token_hex(12)          # also the secret the MCP server holds
+        self.profile = profile
+        self.new = new
+        self.table_id: Optional[str] = None
+        self.status = "lobby"          # lobby · pending · approved (waiting for the host) · seated
+        self.events: deque = deque(maxlen=200)
+        self.results: deque = deque(maxlen=50)
+        self.refused = False
+        self.leaving = False
+        self.last_chat = 0.0
+        self.rp: Optional[RemotePlayer] = None
+
+    @property
+    def name(self) -> str:
+        return self.profile.name
+
+    @property
+    def label(self) -> str:
+        return f"{self.profile.name} (AI)"
+
+
+class TableServer:
+    def __init__(self, store, settings: dict, tables: Callable[[], list], run_dir: Path,
+                 log: Callable[[str], None] = lambda m: None, wake: Callable[[], None] = lambda: None):
+        self.store, self.settings, self.tables, self.run_dir = store, settings, tables, run_dir
+        self.log, self.wake = log, wake
+        self.host = ""                                   # the human's name
+        self.host_table = None                           # the Table the human is sitting at, if any
+        self.remote: Optional[RemoteTable] = None
+        self.agents: Dict[str, Agent] = {}
+        self.lock = threading.RLock()
+        self.cond = threading.Condition(self.lock)
+        self.token = secrets.token_hex(16)
+        self.closed = False
+        self._server: Optional[socketserver.ThreadingTCPServer] = None
+        self._seated_at = 0.0
+
+    # == lifecycle ==
+
+    def start(self) -> int:
+        server = self
+
+        class Handler(socketserver.StreamRequestHandler):
+            def handle(self):
+                for raw in self.rfile:
+                    try:
+                        req = json.loads(raw)
+                        if not isinstance(req, dict):
+                            raise ValueError
+                    except ValueError:
+                        self._send({"ok": False, "error": "bad request: send one JSON object per line"})
+                        continue
+                    self._send(server.handle(req))
+
+            def _send(self, obj):
+                self.wfile.write((json.dumps(obj) + "\n").encode())
+                self.wfile.flush()
+
+        socketserver.ThreadingTCPServer.allow_reuse_address = True
+        self._server = socketserver.ThreadingTCPServer(("127.0.0.1", 0), Handler)
+        self._server.daemon_threads = True
+        port = self._server.server_address[1]
+        threading.Thread(target=self._server.serve_forever, daemon=True).start()
+        self.run_dir.mkdir(parents=True, exist_ok=True)
+        path = self.run_dir / "table_server.json"
+        tmp = path.with_suffix(".tmp")
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w") as f:
+            json.dump({"port": port, "token": self.token, "pid": os.getpid()}, f)
+        os.replace(tmp, path)
+        return port
+
+    def stop(self) -> None:
+        with self.cond:
+            self.closed = True
+            self.cond.notify_all()
+        for a in list(self.agents.values()):
+            self._save(a)
+        try:
+            (self.run_dir / "table_server.json").unlink()
+        except FileNotFoundError:
+            pass
+        if self._server:
+            self._server.shutdown()
+            self._server.server_close()
+
+    # == the lobby's side ==
+
+    def pending(self) -> List[Agent]:
+        with self.lock:
+            return [a for a in self.agents.values() if a.status == "pending"]
+
+    def approve(self, agent: Agent, yes: bool) -> None:
+        with self.cond:
+            if agent.status != "pending":
+                return
+            if yes:
+                agent.status = "approved"
+                agent.events.append(f"{self.host} let you sit down. You're dealt in when they sit at the table.")
+                if self.remote is not None and self.host_table is not None and self.host_table.id == agent.table_id:
+                    self._seat(agent)
+            else:
+                agent.status, agent.table_id, agent.refused = "lobby", None, True
+            self.cond.notify_all()
+
+    def players(self) -> List[Agent]:
+        '''AI players at the casino, for the Players panel.'''
+        with self.lock:
+            return [a for a in self.agents.values() if a.status in ("approved", "seated", "pending")]
+
+    def table_name(self, table_id: Optional[str]) -> str:
+        t = next((t for t in self.tables() if t.id == table_id), None)
+        return t.label if t is not None else "?"
+
+    # == run_table's side ==
+
+    def attach(self, table) -> Optional[RemoteTable]:
+        '''The human sits down: a RemoteTable for the game, with every approved AI player for this table.'''
+        with self.cond:
+            self.host_table = table
+            if table.seats_for_ai <= 0 or not table.plugin.accepts_remote:
+                return None
+            self.remote = RemoteTable(turn_seconds=table.turn_seconds, backend=self)
+            self._seated_at = time.time()
+            for a in self.agents.values():
+                if a.table_id == table.id and a.status == "approved":
+                    self._seat(a)
+            self.cond.notify_all()
+            return self.remote
+
+    def detach(self) -> None:
+        '''The human left the table (or the game failed): stand everyone up; money already settled stays.'''
+        with self.cond:
+            if self.remote is not None:
+                self.remote.close()
+            for a in self.agents.values():
+                if a.status == "seated":
+                    a.status = "approved" if not a.leaving else "lobby"
+                    if a.leaving:
+                        a.table_id, a.leaving = None, False
+                    a.rp = None
+                    a.events.append(f"{self.host} left the table. You'll be dealt in when they sit down again.")
+                    self._save(a)
+            self.remote, self.host_table = None, None
+            self.cond.notify_all()
+
+    def _seat(self, agent: Agent) -> None:
+        seated = sum(1 for a in self.agents.values() if a.status == "seated" and a.table_id == agent.table_id)
+        if self.host_table is None or seated >= self.host_table.seats_for_ai:
+            return
+        agent.rp = RemotePlayer(agent.id, agent.name, agent.profile.balance)
+        agent.status = "seated"
+        self.remote.add_player(agent.rp)
+        agent.events.append(f"Seated at {self.host_table.label}. You're dealt in from the next round.")
+
+    # == backend hooks (called by RemoteTable, from the game's thread) ==
+
+    def _agent(self, player) -> Optional[Agent]:
+        return self.agents.get(player.id)
+
+    def on_boundary(self) -> None:
+        pass
+
+    def on_seat(self, kind: str, player) -> None:
+        with self.cond:
+            a = self._agent(player)
+            if a is None:
+                return
+            if kind == "leave":
+                a.status, a.rp = "lobby", None
+                a.table_id, a.leaving = None, False
+                a.events.append("You left the table.")
+                self.log(f"[magenta]{a.label}[/] left the table.")
+                self._save(a)
+            elif kind == "leaving":
+                a.events.append("You'll leave once your bets still working are settled.")
+            self.cond.notify_all()
+
+    def on_ask(self, player, ticket) -> None:
+        with self.cond:
+            self.cond.notify_all()
+
+    def on_window(self, window) -> None:
+        with self.cond:
+            self.cond.notify_all()
+
+    def on_event(self, text: str) -> None:
+        with self.cond:
+            for a in self.agents.values():
+                if a.status == "seated":
+                    a.events.append(text)
+            self.cond.notify_all()
+
+    def on_timeout(self, player) -> None:
+        with self.cond:
+            a = self._agent(player)
+            if a is not None:
+                a.events.append("You ran out of time; the table made the safe move for you.")
+            self.cond.notify_all()
+
+    def on_settle(self, player, net: float, note: str) -> None:
+        with self.cond:
+            a = self._agent(player)
+            if a is None:
+                return
+            before = a.profile.balance
+            a.profile.balance = player.balance
+            table = self.host_table
+            if table is not None:
+                a.profile.record(table.label, before, player.balance, max(0.0, time.time() - self._seated_at),
+                                 game=table.plugin.name)
+                self._seated_at = time.time()
+            a.results.append({"net": net, "note": note, "balance": player.balance})
+            self._save(a)
+            self.cond.notify_all()
+
+    # == requests from AI players ==
+
+    def handle(self, req: dict) -> dict:
+        rid = req.get("id")
+        if req.get("token") != self.token:
+            return {"id": rid, "ok": False, "error": "bad token: the casino was restarted, so reconnect"}
+        op, args = req.get("op"), req.get("args") or {}
+        if not isinstance(args, dict):
+            return {"id": rid, "ok": False, "error": "args must be an object"}
+        try:
+            if op == "status":
+                result = self.op_status(req.get("player"))
+            elif op == "register":
+                result = self.op_register(str(args.get("name", "")))
+            else:
+                agent = self.agents.get(req.get("player") or "")
+                if agent is None:
+                    return {"id": rid, "ok": False, "error": "register first: call register(name)"}
+                fn = getattr(self, f"op_{op}", None) if op in OPS else None
+                if fn is None:
+                    return {"id": rid, "ok": False, "error": f"unknown op {op!r}"}
+                result = fn(agent, **args)
+        except TypeError as err:
+            return {"id": rid, "ok": False, "error": f"bad arguments for {op}: {err}"}
+        except ValueError as err:
+            return {"id": rid, "ok": False, "error": str(err)}
+        return {"id": rid, "ok": True, "result": result}
+
+    def op_status(self, player_id: Optional[str]) -> dict:
+        a = self.agents.get(player_id or "")
+        you = None
+        if a is not None:
+            you = {"name": a.name, "label": a.label, "balance": a.profile.balance, "status": a.status,
+                   "table": self.table_name(a.table_id) if a.table_id else None}
+        return {"open": not self.closed, "host": self.host,
+                "host_at": self.host_table.label if self.host_table is not None else "the lobby", "you": you}
+
+    def op_register(self, name: str) -> dict:
+        name = name.strip()
+        if not NAME_RE.match(name):
+            raise ValueError("pick a name of 2–24 characters: letters, digits, spaces and . _ ' - "
+                             "(starting with a letter or digit)")
+        with self.cond:
+            if name.lower() == self.host.lower():
+                raise ValueError(f"{name} is the host's name; pick your own")
+            for a in self.agents.values():
+                if a.name.lower() == name.lower():
+                    raise ValueError(f"{a.name} is already playing from another session; pick another name")
+            try:
+                profile = self.store.load(name)
+            except ValueError:
+                raise ValueError(f"the saved profile for {name} can't be read; pick another name")
+            new = profile is None
+            if profile is not None and not profile.is_agent:
+                raise ValueError(f"{profile.name} is a human player's profile; pick another name")
+            if new:
+                buy_in = float(self.settings.get("init_balance", 500))
+                profile = Profile(name=name, balance=buy_in, bought_in=buy_in, kind="agent", intro_seen=True)
+            profile.sessions += 1
+            agent = Agent(profile, new)
+            self.agents[agent.id] = agent
+            self._save(agent)
+        self.log(f"[magenta]{agent.label}[/] {'arrived at the casino' if new else 'is back'} "
+                 f"with {money(profile.balance)}.")
+        return {"player": agent.id, "name": profile.name, "label": agent.label, "balance": profile.balance,
+                "new": new, "host": self.host}
+
+    def op_list_tables(self, agent: Agent) -> list:
+        out = []
+        with self.lock:
+            for t in self.tables():
+                seats = t.seats_for_ai
+                if seats <= 0:
+                    continue
+                taken = sum(1 for a in self.agents.values()
+                            if a.table_id == t.id and a.status in ("pending", "approved", "seated") and a is not agent)
+                out.append({"id": t.id, "game": t.plugin.name, "name": t.name, "label": t.label,
+                            "limits": bet_range(t, money),
+                            "min_bet": t.min_bet, "max_bet": t.max_bet, "rules": rules_summary(t),
+                            "mode": t.plugin.multiplayer.get("mode"), "seats": seats,
+                            "seats_free": max(0, seats - taken), "turn_seconds": t.turn_seconds,
+                            "host_seated": self.host_table is not None and self.host_table.id == t.id})
+        return out
+
+    def op_join(self, agent: Agent, table_id: str) -> dict:
+        with self.cond:
+            if agent.status in ("approved", "seated", "pending") and agent.table_id == table_id:
+                return {"status": agent.status}
+            if agent.status == "seated":
+                raise ValueError("you're seated at another table; leave() first")
+            table = next((t for t in self.tables() if t.id == table_id), None)
+            if table is None or table.seats_for_ai <= 0:
+                raise ValueError(f"no table {table_id!r} takes AI players; see list_tables()")
+            taken = sum(1 for a in self.agents.values()
+                        if a.table_id == table_id and a.status in ("pending", "approved", "seated") and a is not agent)
+            if taken >= table.seats_for_ai:
+                raise ValueError(f"{table.label} is full")
+            if agent.profile.balance < table.min_bet:
+                raise ValueError(f"{table.label} needs at least ${table.min_bet:,.2f}; you have "
+                                 f"${agent.profile.balance:,.2f}. Try loan_shark('offer').")
+            agent.table_id, agent.refused = table_id, False
+            auto = self.settings.get("auto_approve_agents") and not agent.new
+            agent.status = "approved" if auto else "pending"
+            if auto and self.remote is not None and self.host_table is not None and self.host_table.id == table_id:
+                self._seat(agent)
+            self.cond.notify_all()
+        if agent.status == "pending":
+            self.log(f"[magenta]{agent.label}[/] wants to join you at {table.label}.")
+            self.wake()
+        return {"status": agent.status, "table": table.label,
+                "note": "The host approves every join. Call wait_for_turn() to hear back."}
+
+    def op_wait_for_turn(self, agent: Agent, timeout: float = WAIT_MAX) -> dict:
+        deadline = time.monotonic() + max(0.0, min(float(timeout), WAIT_MAX))
+        with self.cond:
+            while True:
+                reply = self._turn(agent)
+                if reply is not None:
+                    return reply
+                left = deadline - time.monotonic()
+                if left <= 0:
+                    where = {"lobby": "in the lobby (call join(table_id) to sit down)",
+                             "pending": "waiting for the host to approve your join",
+                             "approved": f"waiting for {self.host} to sit down at {self.table_name(agent.table_id)}",
+                             "seated": f"seated at {self.table_name(agent.table_id)}; not your turn yet"}[agent.status]
+                    return {"status": "waiting", "where": where, "since": self._since(agent)}
+                self.cond.wait(min(left, 1.0))
+
+    def _turn(self, agent: Agent) -> Optional[dict]:
+        if self.closed:
+            return {"status": "casino_closed", "since": self._since(agent)}
+        if agent.refused:
+            agent.refused = False
+            return {"status": "refused", "note": "The host said not now.", "since": self._since(agent)}
+        if agent.results:
+            r = agent.results.popleft()
+            return {"status": "result", **r, "since": self._since(agent)}
+        if agent.status != "seated" or self.remote is None:
+            return None
+        ticket = self.remote.ticket_for(agent.id)
+        if ticket is not None:
+            return {"status": "your_turn", "view": self._view(agent, ticket.view), "options": ticket.options,
+                    "seconds_left": round(ticket.seconds_left, 1), "since": self._since(agent)}
+        window = self.remote.window
+        if window is not None and agent.id in window.bets and not window.ready(agent.id):
+            return {"status": "betting_open", "view": self._view(agent, window.view),
+                    "your_bets": window.bets.get(agent.id, []),
+                    "seconds_left": round(window.seconds_left, 1), "since": self._since(agent)}
+        return None
+
+    def op_act(self, agent: Agent, action: str, amount: Optional[float] = None) -> dict:
+        ticket = self.remote.ticket_for(agent.id) if self.remote is not None else None
+        if ticket is None:
+            raise ValueError("it isn't your turn; call wait_for_turn()")
+        answer = {"action": action} if amount is None else {"action": action, "amount": amount}
+        err = ticket.submit(answer)
+        if err:
+            raise ValueError(err)
+        with self.cond:
+            self.cond.notify_all()
+        return {"accepted": True}
+
+    def op_place_bets(self, agent: Agent, bets: list, done: bool = True) -> dict:
+        window = self.remote.window if self.remote is not None else None
+        if window is None:
+            raise ValueError("betting isn't open; call wait_for_turn()")
+        err = window.submit(agent.id, bets, done=bool(done))
+        if err:
+            raise ValueError(err)
+        with self.cond:
+            self.cond.notify_all()
+        return {"accepted": True, "done": bool(done)}
+
+    def op_say(self, agent: Agent, text: str) -> dict:
+        text = " ".join(str(text).split())[:140]
+        if not text:
+            raise ValueError("say something")
+        now = time.monotonic()
+        if now - agent.last_chat < CHAT_GAP:
+            raise ValueError(f"one message every {CHAT_GAP:.0f} seconds")
+        agent.last_chat = now
+        with self.cond:
+            if agent.status == "seated" and self.remote is not None:
+                self.remote.say(agent.id, text)
+            else:
+                self.log(f"[magenta]{agent.label}:[/] {text}")
+            for other in self.agents.values():
+                if other is not agent and other.status == "seated":
+                    other.events.append(f"{agent.label}: {text}")
+            self.cond.notify_all()
+        return {"ok": True}
+
+    def op_leave(self, agent: Agent) -> dict:
+        with self.cond:
+            if agent.status == "seated" and self.remote is not None:
+                agent.leaving = True
+                self.remote.remove_player(agent.id)
+                return {"status": "leaving", "note": "You'll stand up at the end of the round."}
+            if agent.status in ("pending", "approved"):
+                self.log(f"[magenta]{agent.label}[/] gave up their seat.")
+            agent.status, agent.table_id = "lobby", None
+            self.cond.notify_all()
+        return {"status": "left"}
+
+    def op_my_stats(self, agent: Agent) -> dict:
+        p = agent.profile
+        return {"name": p.name, "balance": p.balance, "lifetime_net": round(p.net, 2), "owed_to_vinnie": p.debt,
+                "tables_played": p.games_played,
+                "by_table": {k: {"played": g.played, "won": g.won, "lost": g.lost, "net": round(g.net, 2)}
+                             for k, g in p.games.items()},
+                "recent": [{"table": h["game"], "result": h["delta"], "balance": h["balance"]} for h in p.history[-10:]]}
+
+    def op_loan_shark(self, agent: Agent, action: str = "offer", amount: Optional[float] = None) -> dict:
+        from casino import loanshark
+        p = agent.profile
+        lend = loanshark.loan_amount(self.settings)
+        rounds = loanshark.loan_rounds(self.settings)
+        vig = loanshark.vig_for(p)
+        if action == "offer":
+            return {"vinnie": "You need chips? I got chips. You pay me back, with a little extra, on time.",
+                    "lends": lend, "you_pay_back": round(lend * (1 + vig), 2), "within_rounds": rounds,
+                    "late": f"{loanshark.LATE_RATE:.0%} more every round late; at {loanshark.COLLECT_AFTER} "
+                            "rounds late my boys take your chips",
+                    "you_owe": p.debt, "can_borrow": loanshark.can_borrow(p, self.settings)}
+        if action == "take":
+            if agent.status == "seated":
+                raise ValueError("Vinnie doesn't do business at the table; leave() first")
+            if not loanshark.can_borrow(p, self.settings):
+                raise ValueError("Vinnie: 'You already owe me plenty. Come back when you can pay.'")
+            p.borrow(lend, vig, rounds)
+            self._save(agent)
+            self.log(f"[magenta]{agent.label}[/] borrowed {money(lend)} from Vinnie.")
+            return {"balance": p.balance, "you_owe": p.debt, "due_in_rounds": p.rounds_left}
+        if action == "pay":
+            if agent.status == "seated":
+                raise ValueError("Vinnie doesn't do business at the table; leave() first")
+            paid = p.repay(float(amount) if amount is not None else p.debt)
+            self._save(agent)
+            return {"paid": paid, "you_owe": p.debt, "balance": p.balance}
+        raise ValueError("action must be 'offer', 'take' or 'pay'")
+
+    # == helpers ==
+
+    def _view(self, agent: Agent, view: dict) -> dict:
+        out = dict(view)
+        bal = agent.rp.balance if agent.rp is not None else agent.profile.balance
+        out["you"] = {"name": agent.name, "label": agent.label, "balance": bal}
+        return out
+
+    def _since(self, agent: Agent) -> list:
+        out = list(agent.events)
+        agent.events.clear()
+        return out
+
+    def _save(self, agent: Agent) -> None:
+        try:
+            agent.profile.last_played = time.time()
+            self.store.save(agent.profile)
+        except OSError as err:
+            self.log(f"[red]Couldn't save {agent.label}'s profile: {err}[/]")
+
+
+OPS = {"list_tables", "join", "wait_for_turn", "act", "place_bets", "say", "leave", "my_stats", "loan_shark"}

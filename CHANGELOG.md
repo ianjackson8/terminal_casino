@@ -3,6 +3,26 @@
 All notable changes to Terminal Casino. Versions follow [semver](https://semver.org). Each game is
 versioned on its own (see the table under each release); `docs/GAME_SPEC.md` has its own version.
 
+## [1.2.0-beta.1] — unreleased
+
+### Claude at the table
+- **AI players:** a Claude Code session joins through the new MCP server, `casino_mcp.py`
+  (`pip install -r requirements-mcp.txt`, then `claude mcp add terminal-casino -- python3 …/casino_mcp.py`).
+  It registers under a name it picks, asks to join a table, and plays with its own wallet.
+- **You're the host:** every join needs your OK (or turn on **Auto-approve AI** for returning players).
+  The Wallet panel lists the AI players at the casino.
+- **AI profiles:** saved like yours, tagged **(AI)** on the leaderboard. AI players can borrow from
+  Vinnie. Humans can't sign in as an AI player, and AI players can't take a human's name.
+- **The table server** listens on 127.0.0.1 only, with a fresh token each visit in `run/`.
+- **Tables:** `remote_seats` and `turn_seconds` (15–300 s, default 60) per table.
+
+### For game makers: plugin spec v1.1 (draft)
+- **§3.6 Remote players (optional):** `PLUGIN_META["multiplayer"]` and `run(..., remote=)`: seat changes,
+  decisions (tickets), betting windows, `settle`, events and chat, plus fair-play rules.
+- **`python -m casino.remote_sim <game>`** plays a game with simulated remote players and reports
+  anything that breaks the spec. `scripts/game_review.py --remote N` does the same in the harness.
+- `casino.check` checks the `multiplayer` declaration.
+
 ## [1.1.0] — 2026-11-19
 
 ### The bar

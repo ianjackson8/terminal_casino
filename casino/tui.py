@@ -44,6 +44,9 @@ KEY_LABELS = {"up": "↑", "down": "↓", "left": "←", "right": "→", "enter"
 
 #== Small helpers ==#
 
+WAKE = "__wake__"          # returned by choose(..., wake=…) when something needs the player's attention
+
+
 def _key_matches(key: str, keys) -> bool:
     '''Option keys are either a string of single characters or a tuple of key names like ("up", "k").'''
     if isinstance(keys, str):
@@ -200,6 +203,7 @@ class BaseUI:
         self.player = None       # casino.session.Player once seated
         self.splash_info = ""
         self.regulars = []       # recent profiles, shown on the welcome screen
+        self.ai_players = None   # () -> [(label, balance, where)] for the Players panel
         self.autosave = True
 
     def start(self) -> None:
@@ -237,7 +241,7 @@ class HeadlessUI(BaseUI):
     def error(self, message: str) -> None:
         self.console.print(f"  [red]{message}[/]")
 
-    def choose(self, prompt: str, options: Sequence[Option], default: Optional[str] = None) -> str:
+    def choose(self, prompt: str, options: Sequence[Option], default: Optional[str] = None, wake=None) -> str:
         hints = "  ".join(f"[{key_label(keys)}] {label}" for keys, _, label in options if label is not None)
         raw = input(f"  {Text.from_markup(prompt).plain}  {hints}\n  > ").strip().lower()
         if not raw and default is not None:
@@ -434,17 +438,26 @@ class RichUI(BaseUI):
         self.clear_overlay()
 
     # input
-    def _read(self) -> str:
+    def _read(self, wake=None) -> str:
+        '''Next key. With `wake`, also returns WAKE as soon as wake() is true (checked a few times a second).'''
+        if wake is not None and os.name != "nt":
+            import select
+            while not select.select([sys.stdin], [], [], 0.25)[0]:
+                if wake():
+                    return WAKE
         key = self._keys.read()
         self._flash = None
         return key
 
-    def choose(self, prompt: str, options: Sequence[Option], default: Optional[str] = None) -> str:
+    def choose(self, prompt: str, options: Sequence[Option], default: Optional[str] = None, wake=None) -> str:
+        '''Wait for one of `options`. With `wake`, returns WAKE early when wake() becomes true.'''
         self._prompt, self._options, self._default, self._buffer = prompt, options, default, None
         self.refresh()
         try:
             while True:
-                key = self._read()
+                key = self._read(wake)
+                if key == WAKE:
+                    return WAKE
                 if key == "enter" and default is not None:
                     return default
                 if len(key) == 1:
@@ -654,7 +667,16 @@ class RichUI(BaseUI):
             parts.append(Text(""))
             for game, count in p.games_played.items():
                 parts.append(Text.assemble(("· ", "grey50"), (game, "bold"), (f"  ×{count}", "grey62")))
-        n_lines = 4 + extra + (2 if len(p.history) > 1 else 0) + (1 + len(p.games_played) if p.games_played else 0)
+        ai = self.ai_players() if self.ai_players else []
+        if ai:
+            parts.append(Text(""))
+            parts.append(Text("Players", "bold gold1"))
+            for label, balance, where in ai:
+                row = Text.assemble((label, "bold magenta"), (f"  {money(balance)}", "green"), (f"  {where}", "grey62"))
+                row.no_wrap, row.overflow = True, "ellipsis"
+                parts.append(row)
+        n_lines = (4 + extra + (2 if len(p.history) > 1 else 0) + (1 + len(p.games_played) if p.games_played else 0)
+                   + (2 + len(ai) if ai else 0))
 
         layout = Layout()
         layout.split_column(

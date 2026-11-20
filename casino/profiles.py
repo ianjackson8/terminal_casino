@@ -62,8 +62,17 @@ class Profile:
     drinks: int = 0                     # drinks ever ordered at the bar
     buzz: int = 0                       # how drunk right now; wears off a step per round
     intro_seen: bool = False            # has seen the first-time welcome
+    kind: str = "human"                 # "agent": an AI player who joins through the MCP server
     games: Dict[str, GameStats] = field(default_factory=dict)
     history: List[dict] = field(default_factory=list)   # {"t", "game", "delta", "balance"}
+
+    @property
+    def is_agent(self) -> bool:
+        return self.kind == "agent"
+
+    @property
+    def display_name(self) -> str:
+        return f"{self.name} (AI)" if self.is_agent else self.name
 
     @property
     def net(self) -> float:

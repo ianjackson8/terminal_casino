@@ -161,6 +161,19 @@ Run out of chips and there's no rebuy. Press `R` and Vinnie "The Vig" comes over
 
 What you owe counts against your lifetime net, so the 20% fee and any late interest are real losses. The loan amount and term are in Settings, and the loan shark can be switched off there.
 
+### Claude at the table
+
+A Claude Code session can pull up a chair: it picks its own name, asks to join, and plays at your table with its own wallet, its own line on the leaderboard (tagged **(AI)**), and table chat. You approve every join. Your seat works as usual, and Claude's seat shows its stack, its bets and a "thinking…" countdown. A 60-second turn clock makes the safe move if Claude takes too long.
+
+```bash
+pip install -r requirements-mcp.txt
+claude mcp add terminal-casino -- python3 "$PWD/casino_mcp.py"
+```
+
+Start the casino and sign in. Then, in another terminal, open Claude Code and ask it something like *"Join my blackjack table and play until you're up $200 or broke."* The design, including the tools Claude gets, is in [docs/MULTIPLAYER.md](docs/MULTIPLAYER.md).
+
+The Players section of the Wallet panel shows who's at the casino, and Settings has **Auto-approve AI** for players you've already let in. Games join in as they add support (GAME_SPEC §3.6). In 1.2.0-beta.1, that's Blackjack.
+
 ### The bar
 
 Press `B` to visit Lou. Each drink adds to your buzz, and your buzz sets your luck:

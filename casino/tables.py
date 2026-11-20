@@ -23,7 +23,8 @@ from typing import Callable, Dict, List, Optional
 
 ID_RE = re.compile(r"^[a-z][a-z0-9_]*$")
 RULE_TYPES = {"int", "float", "bool", "choice"}
-TABLE_FIELDS = {"id", "game", "name", "min_bet", "max_bet", "rules"}
+TABLE_FIELDS = {"id", "game", "name", "min_bet", "max_bet", "rules", "remote_seats", "turn_seconds"}
+TURN_SECONDS = (15, 300, 60)      # min, max, default (GAME_SPEC §6)
 
 
 @dataclass
@@ -36,6 +37,17 @@ class Table:
     rules: Dict[str, object] = field(default_factory=dict)   # full rule set: defaults + overrides
     overrides: Dict[str, object] = field(default_factory=dict)
     is_default: bool = False
+    remote_seats: Optional[int] = None  # None: the game's max_remote (GAME_SPEC §6)
+    turn_seconds: float = 60.0
+
+    @property
+    def seats_for_ai(self) -> int:
+        '''How many remote players this table seats (0 if the game isn't multiplayer).'''
+        mp = getattr(self.plugin, "multiplayer", None)
+        if not mp or not getattr(self.plugin, "accepts_remote", False):
+            return 0
+        most = int(mp.get("max_remote", 0))
+        return most if self.remote_seats is None else max(0, min(most, self.remote_seats))
 
     @property
     def label(self) -> str:
@@ -51,8 +63,13 @@ class Table:
                 "max_bet": self.max_bet, "rules": dict(self.rules)}
 
     def to_config(self) -> dict:
-        return {"id": self.id, "game": self.plugin.key, "name": self.name, "min_bet": self.min_bet,
-                "max_bet": self.max_bet, "rules": dict(self.overrides)}
+        cfg = {"id": self.id, "game": self.plugin.key, "name": self.name, "min_bet": self.min_bet,
+               "max_bet": self.max_bet, "rules": dict(self.overrides)}
+        if self.remote_seats is not None:
+            cfg["remote_seats"] = self.remote_seats
+        if self.turn_seconds != TURN_SECONDS[2]:
+            cfg["turn_seconds"] = self.turn_seconds
+        return cfg
 
 
 #== Rule schema (declared by games) ==#
@@ -155,6 +172,12 @@ def check_table_config(cfg, plugin, seen_ids: set) -> List[str]:
     unknown = set(cfg) - TABLE_FIELDS
     if unknown:
         problems.append(f"unknown field(s) {', '.join(sorted(unknown))}")
+    seats = cfg.get("remote_seats")
+    if seats is not None and (not isinstance(seats, int) or isinstance(seats, bool) or not 0 <= seats <= 7):
+        problems.append(f"remote_seats must be a whole number from 0 to 7 (got {seats!r})")
+    clock = cfg.get("turn_seconds")
+    if clock is not None and (not _is_number(clock) or not TURN_SECONDS[0] <= clock <= TURN_SECONDS[1]):
+        problems.append(f"turn_seconds must be {TURN_SECONDS[0]}–{TURN_SECONDS[1]} (got {clock!r})")
     if not getattr(plugin, "accepts_table", False):
         problems.append(f"{plugin.name} v{plugin.version} doesn't accept table settings "
                         "(its run() has no `table` parameter), so it can't run custom tables")
@@ -208,7 +231,9 @@ def build_tables(plugins: list, settings: dict, log: Callable[[str, str], None] 
             valid.append(Table(id=cfg["id"], plugin=plugin, name=cfg["name"].strip(),
                                min_bet=float(cfg["min_bet"]),
                                max_bet=None if cfg.get("max_bet") is None else float(cfg["max_bet"]),
-                               rules={**default_rules(schema), **overrides}, overrides=overrides))
+                               rules={**default_rules(schema), **overrides}, overrides=overrides,
+                               remote_seats=cfg.get("remote_seats"),
+                               turn_seconds=float(cfg.get("turn_seconds", TURN_SECONDS[2]))))
         if not valid:
             valid = [Table(id=plugin.key, plugin=plugin, name=plugin.name, min_bet=plugin.min_bet,
                            max_bet=None, rules=default_rules(schema), is_default=True)]

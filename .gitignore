@@ -21,3 +21,4 @@ plugins/*
 
 # Release builds (scripts/games.py)
 dist/
+run/

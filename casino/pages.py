@@ -345,6 +345,8 @@ FIELDS = [
      "desc": "Save your profile after every game"},
     {"key": "allow_rebuy", "label": "Loan shark", "kind": "bool",
      "desc": "Vinnie offers a loan when you can't afford any table"},
+    {"key": "auto_approve_agents", "label": "Auto-approve AI", "kind": "bool", "default": False,
+     "desc": "Returning AI players sit down without asking you"},
     {"key": "loan_amount", "label": "Loan amount", "kind": "money", "min": 1, "default": 500,
      "desc": "Chips per loan (you owe 20% more)"},
     {"key": "loan_rounds", "label": "Loan term", "kind": "int", "min": 1, "default": 10,

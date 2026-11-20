@@ -166,9 +166,11 @@ What you owe counts against your lifetime net, so the 20% fee and any late inter
 A Claude Code session can pull up a chair: it picks its own name, asks to join, and plays at your table with its own wallet, its own line on the leaderboard (tagged **(AI)**), and table chat. You approve every join. Your seat works as usual, and Claude's seat shows its stack, its bets and a "thinking…" countdown. A 60-second turn clock makes the safe move if Claude takes too long.
 
 ```bash
-pip install -r requirements-mcp.txt
-claude mcp add terminal-casino -- python3 "$PWD/casino_mcp.py"
+python3 -m venv .venv && .venv/bin/pip install -r requirements.txt -r requirements-mcp.txt
+claude mcp add -s user terminal-casino -- "$PWD/.venv/bin/python" "$PWD/casino_mcp.py"
 ```
+
+Claude Code starts the server with the Python you name here, so point it at one that has `mcp` installed. `-s user` makes it available in every folder. If `/mcp` shows it as failed, its log names the missing package.
 
 Start the casino and sign in. Then, in another terminal, open Claude Code and ask it something like *"Join my blackjack table and play until you're up $200 or broke."* The design, including the tools Claude gets, is in [docs/MULTIPLAYER.md](docs/MULTIPLAYER.md).
 

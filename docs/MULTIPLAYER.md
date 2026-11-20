@@ -16,7 +16,8 @@ In 1.2, a Claude Code session can pull up a chair: it connects to the casino thr
 **Once:** register the MCP server with Claude Code.
 
 ```bash
-claude mcp add terminal-casino -- python3 /Users/ianjackson/Documents/Projects/terminal_casino/casino_mcp.py
+python3 -m venv .venv && .venv/bin/pip install -r requirements.txt -r requirements-mcp.txt
+claude mcp add -s user terminal-casino -- "$PWD/.venv/bin/python" "$PWD/casino_mcp.py"
 ```
 
 **Tab 1:** run the casino and sign in. The Wallet panel shows **Players: just you**, and tables that take remote players show their free seats in the lobby (`2 seats for AI`).

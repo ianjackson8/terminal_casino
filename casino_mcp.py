@@ -4,8 +4,8 @@ Terminal Casino's MCP server: lets a Claude Code session sit down at your table.
 
 Register it once, then ask Claude to join you while the casino is running:
 
-    pip install -r requirements-mcp.txt
-    claude mcp add terminal-casino -- python3 /path/to/terminal_casino/casino_mcp.py
+    python3 -m venv .venv && .venv/bin/pip install -r requirements.txt -r requirements-mcp.txt
+    claude mcp add -s user terminal-casino -- /path/to/terminal_casino/.venv/bin/python /path/to/terminal_casino/casino_mcp.py
 
 It's a thin bridge: each tool call goes to the running casino over 127.0.0.1, using the port and
 token the casino writes to run/table_server.json. See docs/MULTIPLAYER.md.
@@ -21,12 +21,21 @@ import socket
 from pathlib import Path
 from typing import Any, Optional
 
+import sys
+
 try:                                              # mcp 2.x
     from mcp.server.mcpserver import MCPServer as _Server
     from mcp.server.mcpserver.exceptions import ToolError
-except ImportError:                               # mcp 1.x
-    from mcp.server.fastmcp import FastMCP as _Server
-    from mcp.server.fastmcp.exceptions import ToolError
+except ImportError:
+    try:                                          # mcp 1.x
+        from mcp.server.fastmcp import FastMCP as _Server
+        from mcp.server.fastmcp.exceptions import ToolError
+    except ImportError:
+        sys.exit(f"terminal-casino: the 'mcp' package isn't installed for {sys.executable}.\n"
+                 "Install it into the Python you registered (see requirements-mcp.txt), e.g.\n"
+                 "  python3 -m venv .venv && .venv/bin/pip install -r requirements.txt -r requirements-mcp.txt\n"
+                 "  claude mcp add -s user terminal-casino -- /path/to/terminal_casino/.venv/bin/python "
+                 "/path/to/terminal_casino/casino_mcp.py")
 
 ROOT = Path(__file__).resolve().parent
 SERVER_FILE = ROOT / "run" / "table_server.json"

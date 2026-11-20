@@ -68,15 +68,21 @@ class Session:
     '''One game (or the whole casino) running in an emulated terminal.'''
 
     def __init__(self, target: str, table: dict | None = None, cols: int = 140, rows: int = 40,
-                 balance: float = 500.0, player: str = "Alex", python: str = sys.executable):
+                 balance: float = 500.0, player: str = "Alex", python: str = sys.executable,
+                 remote: int = 0, clock: float = 10.0):
         if target == "casino":
             argv = [python, "main.py"]
         else:
+            if remote:      # simulated remote players (GAME_SPEC §3.6), via casino.remote_sim
+                call = ("from casino.remote_sim import run_with_sim; "
+                        "r = run_with_sim(plugin, sys.argv[3], float(sys.argv[4]), t, "
+                        "players=int(sys.argv[5]), clock=float(sys.argv[6]), out=sys.stdout); ")
+            else:
+                call = "r = plugin.run(sys.argv[3], float(sys.argv[4]), **({'table': t} if t else {})); "
             code = ("import sys, json; sys.path.insert(0, sys.argv[1]); import plugin; "
-                    "t = json.loads(sys.argv[2]); "
-                    "r = plugin.run(sys.argv[3], float(sys.argv[4]), **({'table': t} if t else {})); "
-                    "print('RETURNED', r)")
-            argv = [python, "-c", code, str(ROOT / "plugins" / target), json.dumps(table), player, str(balance)]
+                    "t = json.loads(sys.argv[2]); " + call + "print('RETURNED', r)")
+            argv = [python, "-c", code, str(ROOT / "plugins" / target), json.dumps(table), player, str(balance),
+                    str(remote), str(clock)]
         self.cols, self.rows = cols, rows
         self.pid, self.fd = pty.fork()
         if self.pid == 0:
@@ -196,11 +202,13 @@ def main() -> int:
     ap.add_argument("--png", type=Path, help="save a PNG of each step (and filmed frames) into this folder")
     ap.add_argument("--quiet", action="store_true", help="don't print the screen after each step")
     ap.add_argument("--python", default=sys.executable, help="interpreter to run the game with")
+    ap.add_argument("--remote", type=int, default=0, help="seat this many simulated remote players (GAME_SPEC §3.6)")
+    ap.add_argument("--clock", type=float, default=10.0, help="turn clock for --remote, in seconds")
     args = ap.parse_args()
 
     cols, rows = (int(n) for n in args.size.lower().split("x"))
     table = None if args.target == "casino" else find_table(args.target, args.table)
-    s = Session(args.target, table, cols, rows, args.balance, python=args.python)
+    s = Session(args.target, table, cols, rows, args.balance, python=args.python, remote=args.remote, clock=args.clock)
     try:
         s.pump(args.start_wait)
         s.snap("00-start")
@@ -225,6 +233,13 @@ def main() -> int:
             n, secs = animation_timing(s.frames, film)
             print(f"animation after {key!r}: {n} distinct frames over {secs} s")
         print(f"returned balance: {s.returned() or '(still running)'}")
+        if args.remote:
+            raw = s.raw.decode("utf-8", "replace")
+            if "Remote players report" in raw:
+                report = raw[raw.rindex("Remote players report"):].split("RETURNED")[0]
+                print(re.sub(r"\x1b\[[0-9;?]*[A-Za-z]", "", report).replace("\r", "").rstrip())
+            else:
+                print("remote players report: not printed yet (the game is still running; leave the table in --keys)")
         if args.png:
             saved = save_png(s.frames, args.png, cols, rows)
             print(f"saved {len(saved)} PNGs to {args.png}")

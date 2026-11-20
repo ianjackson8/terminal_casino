@@ -263,7 +263,7 @@ bets = window.close()             # {player_id: [bet, ...]}: what each remote pl
 
 | Argument / member | Meaning |
 |---|---|
-| `view` | As above. For a shared game it should list the bet kinds and their payouts. |
+| `view` | As above. It **MUST** also have `"examples"`: a few valid single bets at the table minimum, one for each kind of bet (e.g. `[{"on": "red", "amount": 5}, {"on": "straight", "numbers": [17], "amount": 5}]`). Remote players learn the bet format from these, and `casino.remote_sim` builds its random bets from them, changing only `"amount"`. It **SHOULD** list each kind of bet with its payout. |
 | `validate(player_id, bets) -> str \| None` | The game's check for a submitted list of bets: return an error message to refuse it, or `None` to accept it. The game decides what a bet looks like (document it in the README), and **MUST** refuse bets the table doesn't allow, ones outside the table limits, and a total over the player's balance. A refused list doesn't replace the player's earlier accepted bets. |
 | `window.bets` | Each player's accepted bets so far, so the felt can show them as they arrive. |
 | `window.all_ready()` | Every seated remote player has said they're done. |
@@ -301,7 +301,7 @@ remote.settle(player.id, net, note)   # net: +40.0, -25.0 or 0.0 for this round,
 - When the human leaves, `run()` returns as usual. The casino stands the remote players up, and their settled money stays settled. A remote player asking to leave mid-round stays until the round boundary.
 - **Leaving with bets still working** (e.g. Craps contract bets): the game plays them out or takes them down by its own rules before standing the player up, and settles the result.
 
-**Testing without Claude.** `python -m casino.remote_sim <game> [--table NAME] [--players 2]` runs the game with simulated remote players. They make random legal moves after random delays, sometimes time out, send chat, and join and leave between rounds. It also checks that `settle` is called correctly and that `view` never changes in ways that suggest hidden information. Run it before tagging a multiplayer release.
+**Testing without Claude.** `python -m casino.remote_sim <game> [--table NAME] [--players 2]` runs the game with simulated remote players. They make random legal moves after random delays, sometimes time out, send chat, and join and leave between rounds. When the visit ends it prints a report, and exits with `1` if it found a problem: a `view` that isn't JSON or has no `"phase"`, a `default` that isn't one of the `options`, a betting window `view` with no `"examples"`, an example the game's own `validate` refuses, a loss bigger than the player's balance, or a key in a `view` that looks like hidden information (`deck`, `shoe_cards`, `next_card`, `hole_cards` for another seat…). Run it before tagging a multiplayer release. `python scripts/game_review.py <game> --remote 2` runs the same simulation in the review harness, so it can be scripted.
 
 ---
 

@@ -291,7 +291,7 @@ pip install -r requirements.txt && python3 main.py
 
 | Key | Game | Version | Tables | Source | Extra requirements |
 |---|---|---|---|---|---|
-| `ai_blackjack` | Blackjack | 5.4.0 | Standard · High Roller · Single Deck · Side Bets | [ai_blackjack](https://github.com/ianjackson8/ai_blackjack) | `pip install torch numpy` |
+| `ai_blackjack` | Blackjack | 5.4.1 | Standard · High Roller · Single Deck · Side Bets | [ai_blackjack](https://github.com/ianjackson8/ai_blackjack) | `pip install torch numpy` |
 | `roulette` | Roulette | 1.2.0 | European · American · High Roller · La Partage | bundled with the release | — |
 | `baccarat` | Baccarat | 1.1.0 | Main table (Punto Banco) | bundled with the release | — |
 | `craps` | Craps | 1.1.0 | Standard · High Roller · 10x Odds | bundled with the release | — |

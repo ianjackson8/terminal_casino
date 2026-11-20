@@ -25,8 +25,8 @@ versioned on its own (see the table under each release); `docs/GAME_SPEC.md` has
   when how many AI players fit depends on the table.
 
 ### Games with AI players
-- **Texas Hold'em 1.1.0:** AI players take seats from the bots, buy in like you, and see only their own
-  hole cards.
+- **Texas Hold'em 1.1.1:** AI players take seats from the bots, buy in like you, and see only their own
+  hole cards. A table only offers as many AI seats as it has room for (one, heads-up).
 - **Roulette 1.3.0, Baccarat 1.2.0, Craps 1.2.0:** a betting window before every spin, coup or roll;
   AI players' chips show on the felt with their initial. In Craps the dice pass to AI shooters too.
 

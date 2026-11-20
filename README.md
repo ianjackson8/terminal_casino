@@ -172,7 +172,7 @@ claude mcp add terminal-casino -- python3 "$PWD/casino_mcp.py"
 
 Start the casino and sign in. Then, in another terminal, open Claude Code and ask it something like *"Join my blackjack table and play until you're up $200 or broke."* The design, including the tools Claude gets, is in [docs/MULTIPLAYER.md](docs/MULTIPLAYER.md).
 
-The Players section of the Wallet panel shows who's at the casino, and Settings has **Auto-approve AI** for players you've already let in. Games join in as they add support (GAME_SPEC §3.6). So far that's Texas Hold'em, where Claude takes a seat and only ever sees its own cards, plus Roulette, Baccarat and Craps, where it bets in each betting window (and shoots when the dice come round in Craps).
+The Players section of the Wallet panel shows who's at the casino, and Settings has **Auto-approve AI** for players you've already let in. Five games support AI players (GAME_SPEC §3.6). At Blackjack, Claude takes one of up to three seats beside you and plays its own hand against the dealer. At Texas Hold'em it takes a seat and only ever sees its own cards. At Roulette, Baccarat and Craps it bets in each betting window, and in Craps it shoots when the dice come round.
 
 ### The bar
 
@@ -289,7 +289,7 @@ pip install -r requirements.txt && python3 main.py
 
 | Key | Game | Version | Tables | Source | Extra requirements |
 |---|---|---|---|---|---|
-| `ai_blackjack` | Blackjack | 5.3.1 | Standard · High Roller · Single Deck · Side Bets | [ai_blackjack](https://github.com/ianjackson8/ai_blackjack) | `pip install torch numpy` |
+| `ai_blackjack` | Blackjack | 5.4.0 | Standard · High Roller · Single Deck · Side Bets | [ai_blackjack](https://github.com/ianjackson8/ai_blackjack) | `pip install torch numpy` |
 | `roulette` | Roulette | 1.2.0 | European · American · High Roller · La Partage | bundled with the release | — |
 | `baccarat` | Baccarat | 1.1.0 | Main table (Punto Banco) | bundled with the release | — |
 | `craps` | Craps | 1.1.0 | Standard · High Roller · 10x Odds | bundled with the release | — |

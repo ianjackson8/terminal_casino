@@ -29,6 +29,7 @@ class Plugin:
     accepts_table: bool = False                     # run() takes a `table` argument
     multiplayer: Optional[dict] = None              # PLUGIN_META["multiplayer"] (GAME_SPEC §3.6)
     accepts_remote: bool = False                    # run() takes a `remote` argument
+    remote_capacity: Optional[Callable] = None      # optional remote_capacity(table) -> int (GAME_SPEC §3.6)
 
 
 @dataclass
@@ -84,5 +85,6 @@ def discover_plugins(plugins_dir: Path, log: LogFn = _default_log, blocked: List
             accepts_table=accepts_table(report.module.run),
             multiplayer=meta.get("multiplayer"),
             accepts_remote=accepts_remote(report.module.run),
+            remote_capacity=getattr(report.module, "remote_capacity", None),
         ))
     return found

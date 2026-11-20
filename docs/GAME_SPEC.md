@@ -221,6 +221,8 @@ PLUGIN_META = {
 | `mode` | `"seats"`: players take turns at their own seat (Blackjack, Hold'em). `"shared"`: everyone bets during a betting window, then one outcome settles every bet (Roulette, Craps, Baccarat). |
 | `max_remote` | The most remote players the game can seat at once, 1–7. Each table can lower it (§6, `remote_seats`). |
 
+If how many fit depends on the table (e.g. Hold'em's seat count), `plugin.py` may also define `remote_capacity(table: dict) -> int`, taking the same `table` as `run()`. It must be cheap and side-effect free. The casino uses the smallest of it, `max_remote` and the table's `remote_seats`.
+
 **The `remote` argument** is an object the casino passes to `run()`. Games use it through these methods only, and **MUST NOT** import `casino.*` to get it, since it's duck-typed. When `remote` is `None` (no table seats open, or the game is running standalone), the game plays exactly as before.
 
 *Players.* All amounts are dollars as `float`.
@@ -298,7 +300,9 @@ remote.settle(player.id, net, note)   # net: +40.0, -25.0 or 0.0 for this round,
 - **MUST:** show every seated remote player: `label`, their stack or balance, their bets, and "thinking… 12s" while a ticket is open. Use one consistent colour for remote players (magenta, in the house palette).
 - **MUST:** keep the human's keys working while waiting on a ticket or a window: at least Esc/Q (leave) and `?`.
 - **MUST:** show joins, leaves, timeouts and chat in the table log.
-- **SHOULD:** let the human end a betting window early (e.g. `Space` to spin once the human has bet). Remote players who haven't finished keep what they'd placed by then.
+- **SHOULD:** let the human end a betting window early (e.g. `Space` to spin once the human has bet). Remote players who haven't finished keep what they'd placed by then. Once everyone is in, a short last-call (a few seconds) instead of closing at once is fine, so the human can finish placing chips.
+- If a window closes with **no bets from anyone**, don't play the round: open the next window. If the human hasn't bet but remote players have, the human may still start the round for the table (and the game may start it on the clock).
+- While an overlay is open (rules, a leave confirmation), keep the countdown, chat and remote bets updating, but don't start the round under it. Start it as soon as the overlay closes.
 - When the human leaves, `run()` returns as usual. The casino stands the remote players up, and their settled money stays settled. A remote player asking to leave mid-round stays until the round boundary.
 - **Leaving with bets still working** (e.g. Craps contract bets): the game plays them out or takes them down by its own rules before standing the player up, and settles the result.
 

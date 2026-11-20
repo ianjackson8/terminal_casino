@@ -198,7 +198,7 @@ class SimBackend:
             k = str(key).lower()
             if k in SUSPECT_KEYS and not (k in SUSPECT_ALLOWED and not isinstance(value, list)):
                 self._warn(f"{where} view has '{path}': make sure it isn't hidden information")
-            if k in ("hole_cards", "hole") and not (path.startswith("you.") or path.startswith("you[")):
+            if k in ("hole_cards", "hole") and "[" in path:     # inside a list of seats: someone else's
                 self._warn(f"{where} view has '{path}': another seat's hole cards must stay hidden until shown")
 
     def _problem(self, text: str) -> None:
@@ -213,7 +213,7 @@ class SimBackend:
     def report(self) -> str:
         s = self.stats
         lines = ["", "Remote players report",
-                 f"  rounds (seat_changes calls)  {s['boundaries']}",
+                 f"  boundaries (seat_changes)     {s['boundaries']}",
                  f"  decisions asked / answered    {s['asks']} / {s['answers']}   timeouts {s['timeouts']}",
                  f"  betting windows / bets        {s['windows']} / {s['bets']}",
                  f"  settles                       {s['settles']}   events {s['events']}   chat {s['chat']}",

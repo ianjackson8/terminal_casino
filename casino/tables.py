@@ -47,6 +47,12 @@ class Table:
         if not mp or not getattr(self.plugin, "accepts_remote", False):
             return 0
         most = int(mp.get("max_remote", 0))
+        cap = getattr(self.plugin, "remote_capacity", None)
+        if callable(cap):                       # the game knows how many fit at this table (e.g. Hold'em's seats)
+            try:
+                most = max(0, min(most, int(cap(self.to_run_arg()))))
+            except Exception:
+                pass
         return most if self.remote_seats is None else max(0, min(most, self.remote_seats))
 
     @property

@@ -228,7 +228,8 @@ PLUGIN_META = {
 | Member | Meaning |
 |---|---|
 | `remote.players` | The seated remote players, a list of `RemotePlayer`. |
-| `remote.seat_changes()` | Who has joined or asked to leave since the last call: a list of `{"type": "join" \| "leave", "player": RemotePlayer}`. **Call it at every round boundary** (before betting), and only seat or unseat players there. |
+| `remote.seat_changes(keep=())` | Who has joined or asked to leave since the last call: a list of `{"type": "join" \| "leave" \| "leaving", "player": RemotePlayer}`. **Call it at every round boundary** (before betting), and only seat or unseat players there. Pass `keep` (player ids) for players who can't leave yet because they have bets still working (e.g. Craps contract bets): their leave is reported once as `"leaving"`, they stay seated and can still be settled, and it comes back as `"leave"` from the first call that doesn't keep them. Take no new bets from a leaving player. A player stood up after three timeouts in a row is handled the same way. |
+| `remote.leaving(id)` | `True` if that player has asked to leave but is still seated. |
 | `remote.turn_seconds` | The table's turn clock, in seconds. |
 | `RemotePlayer.id` | Stable id for this visit. |
 | `RemotePlayer.name`, `.label` | The player's chosen name, and how to show it (`"Ada (AI)"`). Show `label`. |
@@ -245,7 +246,7 @@ answer = ticket.answer            # e.g. {"action": "hit"} or {"action": "bet", 
 
 | Argument / member | Meaning |
 |---|---|
-| `view` | A JSON-serializable dict of everything **that seat** can see right now, and nothing else (see Fair play). It always has `"phase"` (e.g. `"bet"`, `"play"`, `"shoot"`); everything else is up to the game, and is documented in the game's README. |
+| `view` | A JSON-serializable dict of everything **that seat** can see right now, and nothing else (see Fair play). It always has `"phase"` (e.g. `"bet"`, `"play"`, `"shoot"`); everything else is up to the game, and is documented in the game's README. The casino adds `"you": {"name", "label", "balance"}` to every view before a remote player sees it, so the game doesn't need to. |
 | `options` | The legal moves: a list of `{"action": str, "label": str}`, plus `"min"`/`"max"` for one that takes an amount. |
 | `default` | The move made if the clock runs out or the player disconnects: the safe one (stand, check, fold, no bet, roll). Must be one of `options`. |
 | `ticket.done()` | `True` once there's an answer (or the clock ran out). Never blocks. |
@@ -263,7 +264,7 @@ bets = window.close()             # {player_id: [bet, ...]}: what each remote pl
 
 | Argument / member | Meaning |
 |---|---|
-| `view` | As above. It **MUST** also have `"examples"`: a few valid single bets at the table minimum, one for each kind of bet (e.g. `[{"on": "red", "amount": 5}, {"on": "straight", "numbers": [17], "amount": 5}]`). Remote players learn the bet format from these, and `casino.remote_sim` builds its random bets from them, changing only `"amount"`. It **SHOULD** list each kind of bet with its payout. |
+| `view` | As above, but one view goes to everyone at the table, so it holds nothing private. Per-player details go in `"players"`: a list with one entry per player, human included, each with at least `"label"`, plus anything that player's bets depend on: `"available"` (what they can still bet, if bets stay working between rounds), their working bets, and bets only they can make (e.g. odds). Remote players find their own entry by matching `you.label`. It **MUST** also have `"examples"`: a few valid single bets at the table minimum, one for each kind of bet any player can make (e.g. `[{"on": "red", "amount": 5}, {"on": "straight", "numbers": [17], "amount": 5}]`). Remote players learn the bet format from these, and `casino.remote_sim` builds its random bets from them, changing only `"amount"`. It **SHOULD** list each kind of bet with its payout. |
 | `validate(player_id, bets) -> str \| None` | The game's check for a submitted list of bets: return an error message to refuse it, or `None` to accept it. The game decides what a bet looks like (document it in the README), and **MUST** refuse bets the table doesn't allow, ones outside the table limits, and a total over the player's balance. A refused list doesn't replace the player's earlier accepted bets. |
 | `window.bets` | Each player's accepted bets so far, so the felt can show them as they arrive. |
 | `window.all_ready()` | Every seated remote player has said they're done. |

@@ -91,7 +91,8 @@ class SimBackend:
                 self.table.add_player(p)
 
     def on_seat(self, kind: str, player) -> None:
-        self.stats["joins" if kind == "join" else "leaves"] += 1
+        if kind in ("join", "leave"):
+            self.stats["joins" if kind == "join" else "leaves"] += 1
 
     def on_ask(self, player, ticket) -> None:
         self.stats["asks"] += 1
@@ -107,11 +108,14 @@ class SimBackend:
         self.stats["windows"] += 1
         self._window = window
         self._check_view(window.view, "betting window")
-        for p in self.table.players:
-            for ex in window.view.get("examples") or []:
-                err = window._validate(p.id, [ex])
-                if err:
-                    self._problem(f"the game's validate refused its own example {ex!r}: {err}")
+        seated = self.table.players
+        for ex in window.view.get("examples") or []:
+            # an example may depend on the player (odds need a line bet), so it only has to suit someone
+            errors = [window._validate(p.id, [ex]) for p in seated
+                      if _available(window.view, p) >= float(ex.get("amount", 0) or 0)]
+            if errors and all(errors):
+                self._problem(f"the game's validate refused its own example {ex!r} for every player: {errors[0]}")
+        for p in seated:
             self._schedule(p.id, id(window), window.deadline)
 
     def on_settle(self, player, net: float, note: str) -> None:
@@ -179,10 +183,12 @@ class SimBackend:
             if isinstance(bet.get("amount"), (int, float)):
                 bet["amount"] = bet["amount"] * self.rng.choice([1, 1, 2, 3])
             bets.append(bet)
-        if window.submit(player.id, bets, done=True):          # too much? fall back to one minimum bet
-            err = window.submit(player.id, [dict(examples[0])], done=True)
-            if err and player.balance >= float(examples[0].get("amount", 0)):
-                self._problem(f"a minimum example bet was refused with balance {player.balance}: {err}")
+        if window.submit(player.id, bets, done=True):          # refused? try each example on its own
+            for ex in examples:
+                if not window.submit(player.id, [dict(ex)], done=True):
+                    break
+            else:
+                window.submit(player.id, [], done=True)
         self.stats["bets"] += 1
 
     # -- checks --
@@ -226,6 +232,18 @@ class SimBackend:
             lines.append(f"  ✖ {p}")
         lines.append("  ✔ no problems found" if not self.problems else f"  {len(self.problems)} problem(s)")
         return "\n".join(lines)
+
+
+def _available(view: dict, player) -> float:
+    '''Money a player can still bet: view["players"][...]["available"] when the game shows it
+    (e.g. Craps, where bets stay working), otherwise their balance.'''
+    entries = view.get("players")
+    if isinstance(entries, dict):
+        entries = list(entries.values())
+    for e in entries or []:
+        if isinstance(e, dict) and e.get("label") == player.label and isinstance(e.get("available"), (int, float)):
+            return float(e["available"])
+    return player.balance
 
 
 def _walk(obj, path: str = ""):

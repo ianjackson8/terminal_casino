@@ -136,7 +136,8 @@ class BettingWindow:
             self.closed = True
             for p in self._table.players:
                 if p.id not in self._ready and not self._bets.get(p.id):
-                    self._table._timed_out(p)
+                    if not self._table.leaving(p.id):        # sitting out on the way out isn't a timeout
+                        self._table._timed_out(p)
                 else:
                     p.timeouts = 0
             if self._table._window is self:
@@ -177,6 +178,7 @@ class RemoteTable:
         self._chat: deque = deque()
         self._tickets: Dict[str, Ticket] = {}
         self._window: Optional[BettingWindow] = None
+        self._leaving: set = set()                   # reported as "leaving", still seated
         self.closed = False
 
     # -- the game's side (GAME_SPEC §3.6) --
@@ -186,23 +188,39 @@ class RemoteTable:
         with self._lock:
             return list(self._players)
 
-    def seat_changes(self) -> List[dict]:
+    def seat_changes(self, keep=()) -> List[dict]:
+        '''Apply joins and leaves. A leave for a player in `keep` (e.g. their bets are still working) is
+        reported once as "leaving" and stays queued: they stay seated until a call without them in `keep`.'''
         self._notify("on_boundary")
+        keep = set(keep or ())
         with self._lock:
-            out = []
+            out, held = [], deque()
             while self._changes:
                 kind, player = self._changes.popleft()
+                if kind == "leave" and player.id in keep and player in self._players:
+                    held.append((kind, player))
+                    if player.id not in self._leaving:
+                        self._leaving.add(player.id)
+                        out.append({"type": "leaving", "player": player})
+                    continue
                 if kind == "join" and player not in self._players:
                     self._players.append(player)
                 elif kind == "leave" and player in self._players:
                     self._players.remove(player)
                     self._tickets.pop(player.id, None)
+                    self._leaving.discard(player.id)
                 else:
                     continue
                 out.append({"type": kind, "player": player})
+            self._changes.extend(held)
         for change in out:
             self._notify("on_seat", change["type"], change["player"])
         return out
+
+    def leaving(self, player_id: str) -> bool:
+        '''Has this player asked to leave (or been stood up) but not left yet?'''
+        with self._lock:
+            return any(k == "leave" and p.id == player_id for k, p in self._changes)
 
     def ask(self, player_id: str, view: dict, options: List[dict], default: dict) -> Ticket:
         player = self._player(player_id)
@@ -257,7 +275,7 @@ class RemoteTable:
             pending = next((p for k, p in self._changes if k == "join" and p.id == player_id), None)
             if pending is not None:
                 self._changes = deque((k, p) for k, p in self._changes if p.id != player_id)
-            elif player is not None:
+            elif player is not None and not any(k == "leave" and p is player for k, p in self._changes):
                 self._changes.append(("leave", player))
 
     def say(self, player_id: str, text: str) -> None:

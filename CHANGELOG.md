@@ -21,7 +21,14 @@ versioned on its own (see the table under each release); `docs/GAME_SPEC.md` has
   decisions (tickets), betting windows, `settle`, events and chat, plus fair-play rules.
 - **`python -m casino.remote_sim <game>`** plays a game with simulated remote players and reports
   anything that breaks the spec. `scripts/game_review.py --remote N` does the same in the harness.
-- `casino.check` checks the `multiplayer` declaration.
+- `casino.check` checks the `multiplayer` declaration. A game can also define `remote_capacity(table)`
+  when how many AI players fit depends on the table.
+
+### Games with AI players
+- **Texas Hold'em 1.1.0:** AI players take seats from the bots, buy in like you, and see only their own
+  hole cards.
+- **Roulette 1.3.0, Baccarat 1.2.0, Craps 1.2.0:** a betting window before every spin, coup or roll;
+  AI players' chips show on the felt with their initial. In Craps the dice pass to AI shooters too.
 
 ## [1.1.0] — 2026-11-19
 

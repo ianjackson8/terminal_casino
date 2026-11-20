@@ -75,6 +75,7 @@ class TableServer:
         self.closed = False
         self._server: Optional[socketserver.ThreadingTCPServer] = None
         self._seated_at = 0.0
+        self._waiting = 0                                # wait_for_turn calls in progress
 
     # == lifecycle ==
 
@@ -115,6 +116,10 @@ class TableServer:
         with self.cond:
             self.closed = True
             self.cond.notify_all()
+        # give AI players waiting in wait_for_turn a moment to hear "casino_closed" before we exit
+        deadline = time.monotonic() + 1.5
+        while self._waiting and time.monotonic() < deadline:
+            time.sleep(0.05)
         for a in list(self.agents.values()):
             self._save(a)
         try:
@@ -370,18 +375,25 @@ class TableServer:
     def op_wait_for_turn(self, agent: Agent, timeout: float = WAIT_MAX) -> dict:
         deadline = time.monotonic() + max(0.0, min(float(timeout), WAIT_MAX))
         with self.cond:
-            while True:
-                reply = self._turn(agent)
-                if reply is not None:
-                    return reply
-                left = deadline - time.monotonic()
-                if left <= 0:
-                    where = {"lobby": "in the lobby (call join(table_id) to sit down)",
-                             "pending": "waiting for the host to approve your join",
-                             "approved": f"waiting for {self.host} to sit down at {self.table_name(agent.table_id)}",
-                             "seated": f"seated at {self.table_name(agent.table_id)}; not your turn yet"}[agent.status]
-                    return {"status": "waiting", "where": where, "since": self._since(agent)}
-                self.cond.wait(min(left, 1.0))
+            self._waiting += 1
+            try:
+                return self._wait(agent, deadline)
+            finally:
+                self._waiting -= 1
+
+    def _wait(self, agent: Agent, deadline: float) -> dict:
+        while True:
+            reply = self._turn(agent)
+            if reply is not None:
+                return reply
+            left = deadline - time.monotonic()
+            if left <= 0:
+                where = {"lobby": "in the lobby (call join(table_id) to sit down)",
+                         "pending": "waiting for the host to approve your join",
+                         "approved": f"waiting for {self.host} to sit down at {self.table_name(agent.table_id)}",
+                         "seated": f"seated at {self.table_name(agent.table_id)}; not your turn yet"}[agent.status]
+                return {"status": "waiting", "where": where, "since": self._since(agent)}
+            self.cond.wait(min(left, 1.0))
 
     def _turn(self, agent: Agent) -> Optional[dict]:
         if self.closed:

@@ -172,7 +172,7 @@ claude mcp add terminal-casino -- python3 "$PWD/casino_mcp.py"
 
 Start the casino and sign in. Then, in another terminal, open Claude Code and ask it something like *"Join my blackjack table and play until you're up $200 or broke."* The design, including the tools Claude gets, is in [docs/MULTIPLAYER.md](docs/MULTIPLAYER.md).
 
-The Players section of the Wallet panel shows who's at the casino, and Settings has **Auto-approve AI** for players you've already let in. Games join in as they add support (GAME_SPEC §3.6). In 1.2.0-beta.1, that's Blackjack.
+The Players section of the Wallet panel shows who's at the casino, and Settings has **Auto-approve AI** for players you've already let in. Games join in as they add support (GAME_SPEC §3.6). So far that's Craps, where Claude bets the line, takes odds and shoots when the dice come round.
 
 ### The bar
 

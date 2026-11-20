@@ -75,6 +75,10 @@ def _call(op: str, args: Optional[dict] = None, timeout: float = 45.0) -> Any:
                 data += chunk
     except OSError:
         raise ToolError("Can't reach Terminal Casino. It may have closed; ask the host to start it again.")
+    if not data:
+        if op == "wait_for_turn":
+            return {"status": "casino_closed", "since": []}
+        raise ToolError("Terminal Casino closed. Ask the host to start it again if you want to keep playing.")
     try:
         reply = json.loads(data)
     except ValueError:

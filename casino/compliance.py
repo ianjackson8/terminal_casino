@@ -36,7 +36,7 @@ KEY_RE = re.compile(r"^[a-z][a-z0-9_]*$")
 SEMVER_RE = re.compile(r"^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$")
 VERSION_TAG_RE = re.compile(r"^v\d+\.\d+\.\d+")
 
-META_FIELDS = {"name", "description", "min_bet", "version", "author", "api", "rules"}
+META_FIELDS = {"name", "description", "min_bet", "version", "author", "api", "rules", "multiplayer"}
 HEAVY_MODULES = {"torch", "tensorflow", "jax", "numpy", "pandas", "scipy", "sklearn", "matplotlib",
                  "cv2", "pygame", "transformers"}
 GENERIC_MODULES = {"tui", "ui", "utils", "util", "helpers", "config", "settings", "strategy", "game",
@@ -301,6 +301,45 @@ def accepts_table(run) -> bool:
                for p in params)
 
 
+def accepts_remote(run) -> bool:
+    '''True if run() takes a `remote` keyword (GAME_SPEC §3.6).'''
+    try:
+        params = inspect.signature(run).parameters.values()
+    except (TypeError, ValueError):
+        return False
+    return any(p.name == "remote" and p.kind in (p.POSITIONAL_OR_KEYWORD, p.KEYWORD_ONLY) or p.kind == p.VAR_KEYWORD
+               for p in params)
+
+
+def check_multiplayer(mp) -> list:
+    '''Problems with PLUGIN_META["multiplayer"] (GAME_SPEC §3.6).'''
+    if not isinstance(mp, dict):
+        return ['must be a dict: {"mode": "seats" | "shared", "max_remote": 1..7}']
+    out = []
+    if mp.get("mode") not in ("seats", "shared"):
+        out.append('"mode" must be "seats" or "shared"')
+    n = mp.get("max_remote")
+    if not isinstance(n, int) or isinstance(n, bool) or not 1 <= n <= 7:
+        out.append('"max_remote" must be a whole number from 1 to 7')
+    unknown = sorted(set(mp) - {"mode", "max_remote"})
+    if unknown:
+        out.append(f"unknown key(s): {', '.join(unknown)}")
+    return out
+
+
+def _check_multiplayer(r: Report, run) -> None:
+    mp = r.meta.get("multiplayer")
+    if mp is None:
+        return
+    problems = check_multiplayer(mp)
+    for p in problems:
+        r.add(ERROR, "§3.6", "Multiplayer", p)
+    if not accepts_remote(run):
+        r.add(ERROR, "§3.6", "Multiplayer", "declared, but run() has no `remote` parameter")
+    elif not problems:
+        r.add(OK, "§3.6", "Multiplayer", f"{mp['mode']} · up to {mp['max_remote']} remote player(s)")
+
+
 def _check_run(r: Report) -> None:
     run = getattr(r.module, "run", None)
     if not callable(run):
@@ -316,6 +355,7 @@ def _check_run(r: Report) -> None:
         return
     takes_table = accepts_table(run)
     r.add(OK, "§3.2", "run()", "accepts (player_name, balance" + (", table=…)" if takes_table else ")"))
+    _check_multiplayer(r, run)
 
     schema = r.meta.get("rules")
     if schema is None:

@@ -241,7 +241,7 @@
             "game": "mahjong",
             "name": "High Stakes",
             "min_bet": 10,
-            "max_bet": 250,
+            "max_bet": null,
             "rules": {
                 "bot_skill": "hard"
             }

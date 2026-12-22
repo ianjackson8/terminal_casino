@@ -241,10 +241,25 @@ def art_video_poker(compact: bool) -> List[Line]:
     return [cards, holds, [], [("H O L D  ·  D R A W", GOLD)]]
 
 
+def art_mahjong(compact: bool) -> List[Line]:
+    tiles = [("RD", "bold red3 on grey93"), ("GD", "bold green4 on grey93"), (" 0", "bold blue on grey93"),
+             (" J", "bold magenta on grey93")]
+    if compact:
+        return [_join([(f" {f} ", ink) for f, ink in tiles]), [], [("M A H J O N G", GOLD)]]
+    top = _join([("┌──┐", EDGE) for _ in tiles])
+    mid: Line = []
+    for i, (face, ink) in enumerate(tiles):
+        if i:
+            mid.append((" ", ""))
+        mid += [("│", EDGE), (face, ink), ("│", EDGE)]
+    bottom = _join([("└──┘", EDGE) for _ in tiles])
+    return [top, mid, bottom, [], [("M A H J O N G", GOLD)]]
+
+
 # matched against the plugin's key and name; first match wins ("video" before "poker")
 ART = [("video", art_video_poker), ("blackjack", art_blackjack), ("baccarat", art_baccarat), ("roulette", art_roulette),
        ("craps", art_craps), ("dice", art_craps), ("slot", art_slots), ("poker", art_poker),
-       ("hold", art_poker)]
+       ("hold", art_poker), ("mahjong", art_mahjong), ("mah jong", art_mahjong)]
 
 
 def game_art(plugin, compact: bool) -> List[Line]:

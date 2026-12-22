@@ -245,6 +245,33 @@
             "rules": {
                 "bot_skill": "hard"
             }
+        },
+        {
+            "id": "mahjong_cantonese",
+            "game": "mahjong",
+            "name": "Cantonese",
+            "min_bet": 0.25,
+            "max_bet": null,
+            "rules": {
+                "variant": "cantonese",
+                "min_faan": 3,
+                "faan_limit": 13,
+                "payment": "shooter"
+            }
+        },
+        {
+            "id": "mahjong_canto_high",
+            "game": "mahjong",
+            "name": "Cantonese High Stakes",
+            "min_bet": 1,
+            "max_bet": null,
+            "rules": {
+                "variant": "cantonese",
+                "bot_skill": "hard",
+                "min_faan": 3,
+                "faan_limit": 8,
+                "payment": "shooter"
+            }
         }
     ],
     "disabled_tables": []

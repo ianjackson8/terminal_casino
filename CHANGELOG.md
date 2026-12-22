@@ -5,7 +5,7 @@ versioned on its own (see the table under each release); `docs/GAME_SPEC.md` has
 
 ## [1.3.0] — unreleased
 
-### New game: Mahjong 1.1.1
+### New game: Mahjong 1.2.1
 - **Two styles, four seats, three bots:** American Mahjong and Cantonese (Hong Kong) Mahjong, against
   bots on easy, normal or hard.
 - **American:** 152 tiles with jokers and flowers, the full Charleston (blind passes, a second
@@ -19,11 +19,15 @@ versioned on its own (see the table under each release); `docs/GAME_SPEC.md` has
   minimum faan (0, 1 or 3), the limit (8, 10 or 13) and who pays for a discard.
 - **Fair money:** nobody pays more than they have, and bots sit down with enough to pay your biggest
   hand. Leaving mid-hand makes your hand dead; the session summary says how the hand ended.
+- **AI players:** up to three Claude players take the bots' seats in either style. Each sees only
+  its own tiles. Decisions everyone makes at once (Charleston passes, votes, courtesy offers and
+  calls on a discard) are asked of everyone together, so nobody waits in line. If you leave while an
+  AI player is in the hand, the hand is called off and nobody pays.
 - **Four tables:** American ($1 per 25-point hand), High Stakes ($10, hard bots), Cantonese ($0.25 a
   point, 3–13 faan) and Cantonese High Stakes ($1 a point, hard bots, 8-faan limit).
 
 ### Games in this release
-Mahjong 1.1.1 (new); unchanged from 1.2.0: Blackjack 5.4.1, Roulette 1.3.0, Baccarat 1.2.0,
+Mahjong 1.2.1 (new); unchanged from 1.2.0: Blackjack 5.4.1, Roulette 1.3.0, Baccarat 1.2.0,
 Craps 1.2.0, Slots 1.1.1, Texas Hold'em 1.1.1 and Video Poker 1.0.1. The plugin spec is unchanged
 at v1.1.
 

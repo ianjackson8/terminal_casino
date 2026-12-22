@@ -227,6 +227,24 @@
             "rules": {
                 "variant": "deuces_wild"
             }
+        },
+        {
+            "id": "mahjong",
+            "game": "mahjong",
+            "name": "American",
+            "min_bet": 1,
+            "max_bet": null,
+            "rules": {}
+        },
+        {
+            "id": "mahjong_high_stakes",
+            "game": "mahjong",
+            "name": "High Stakes",
+            "min_bet": 10,
+            "max_bet": 250,
+            "rules": {
+                "bot_skill": "hard"
+            }
         }
     ],
     "disabled_tables": []

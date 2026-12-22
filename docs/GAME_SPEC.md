@@ -1,6 +1,6 @@
 # Terminal Casino — Game Plugin Spec
 
-**Status:** v1.1 draft · 2026-11-19 (v1.0 frozen 2026-11-19; v1.1 adds §3.6, Remote players, which is optional)
+**Status:** v1.1 · 2026-12-22, shipped in Terminal Casino 1.2.0 (v1.0 frozen 2026-11-19; v1.1 adds §3.6, Remote players, which is optional)
 **Applies to:** every game installed under `plugins/`
 
 This document defines what a game must do to plug into Terminal Casino, and how it should look and feel once it's in. Sections marked **MUST** are enforced by the casino or will break things if ignored. **SHOULD** items are house style.

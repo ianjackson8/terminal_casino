@@ -3,12 +3,12 @@
 </p>
 
 <p align="center">
-  <img alt="Version 1.1.0" src="https://img.shields.io/badge/version-1.1.0-FFD700?style=flat-square&labelColor=0B3D2E">
+  <img alt="Version 1.2.0" src="https://img.shields.io/badge/version-1.2.0-FFD700?style=flat-square&labelColor=0B3D2E">
   <img alt="Python 3.10+" src="https://img.shields.io/badge/python-3.10%2B-0B3D2E?style=flat-square&logo=python&logoColor=FFD700">
   <img alt="Built with Rich" src="https://img.shields.io/badge/built%20with-rich-0B3D2E?style=flat-square">
   <img alt="Games: 7" src="https://img.shields.io/badge/games-7%20%C2%B7%20blackjack%20%C2%B7%20roulette%20%C2%B7%20baccarat%20%C2%B7%20craps%20%C2%B7%20slots%20%C2%B7%20hold'em%20%C2%B7%20video%20poker-FFD700?style=flat-square&labelColor=0B3D2E">
   <img alt="Tables: 22" src="https://img.shields.io/badge/tables-22-FFD700?style=flat-square&labelColor=0B3D2E">
-  <img alt="Plugin spec v1.0" src="https://img.shields.io/badge/plugin%20spec-v1.0-D72027?style=flat-square">
+  <img alt="Plugin spec v1.1" src="https://img.shields.io/badge/plugin%20spec-v1.1-D72027?style=flat-square">
 </p>
 
 <p align="center">
@@ -292,11 +292,11 @@ pip install -r requirements.txt && python3 main.py
 | Key | Game | Version | Tables | Source | Extra requirements |
 |---|---|---|---|---|---|
 | `ai_blackjack` | Blackjack | 5.4.1 | Standard · High Roller · Single Deck · Side Bets | [ai_blackjack](https://github.com/ianjackson8/ai_blackjack) | `pip install torch numpy` |
-| `roulette` | Roulette | 1.2.0 | European · American · High Roller · La Partage | bundled with the release | — |
-| `baccarat` | Baccarat | 1.1.0 | Main table (Punto Banco) | bundled with the release | — |
-| `craps` | Craps | 1.1.0 | Standard · High Roller · 10x Odds | bundled with the release | — |
+| `roulette` | Roulette | 1.3.0 | European · American · High Roller · La Partage | bundled with the release | — |
+| `baccarat` | Baccarat | 1.2.0 | Main table (Punto Banco) | bundled with the release | — |
+| `craps` | Craps | 1.2.0 | Standard · High Roller · 10x Odds | bundled with the release | — |
 | `slots` | Slots | 1.1.1 | Main Floor · High Limit · Single Line (Diamond Sevens) · Gem Mine · Brass Bell · Night Sky | bundled with the release | — |
-| `poker` | Texas Hold'em | 1.0.2 | $1/$2 No-Limit · $5/$10 Pot-Limit · Heads-Up High Roller | bundled with the release | — |
+| `poker` | Texas Hold'em | 1.1.1 | $1/$2 No-Limit · $5/$10 Pot-Limit · Heads-Up High Roller | bundled with the release | — |
 | `video_poker` | Video Poker | 1.0.1 | Jacks or Better 9/6 · Bonus Poker · Deuces Wild | bundled with the release | — |
 
 ## Adding a game
@@ -337,7 +337,7 @@ The screenshots above are real renders of the UI, not mock-ups. Regenerate them 
 
 ## Roadmap
 
-The current release is **1.1.0**. See the [changelog](CHANGELOG.md) for what's in it and the game versions it ships with. The [plugin spec](docs/GAME_SPEC.md) is frozen at v1.0: a game built to it keeps working in every 1.x release.
+The current release is **1.2.0**. See the [changelog](CHANGELOG.md) for what's in it and the game versions it ships with. The [plugin spec](docs/GAME_SPEC.md) is at v1.1: v1.0 is frozen, and v1.1 only adds optional remote players, so a game built to either keeps working in every 1.x release.
 
 | | Milestone |
 |---|---|
@@ -358,6 +358,8 @@ The current release is **1.1.0**. See the [changelog](CHANGELOG.md) for what's i
 | ✅ | 1.1: the bar, achievements, a leaderboard, a first-time welcome, more from Vinnie |
 | ✅ | Video Poker: Jacks or Better, Bonus Poker, Deuces Wild, with exact hold hints |
 | ✅ | Blackjack side bets (Perfect Pairs, 21+3) and up to three hands |
+| ✅ | 1.2: Claude Code sessions join as AI players through an MCP server, at five games |
+| 🚧 | Mahjong: American first, then Cantonese |
 | ⏭️ | More games: keno, three card poker, sic bo… |
 | ⬜ | Richer per-game results in Stats |
 

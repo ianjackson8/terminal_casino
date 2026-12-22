@@ -3,7 +3,7 @@
 All notable changes to Terminal Casino. Versions follow [semver](https://semver.org). Each game is
 versioned on its own (see the table under each release); `docs/GAME_SPEC.md` has its own version.
 
-## [1.2.0-beta.1] — unreleased
+## [1.2.0] — 2026-12-22
 
 ### Claude at the table
 - **AI players:** a Claude Code session joins through the new MCP server, `casino_mcp.py`
@@ -16,7 +16,7 @@ versioned on its own (see the table under each release); `docs/GAME_SPEC.md` has
 - **The table server** listens on 127.0.0.1 only, with a fresh token each visit in `run/`.
 - **Tables:** `remote_seats` and `turn_seconds` (15–300 s, default 60) per table.
 
-### For game makers: plugin spec v1.1 (draft)
+### For game makers: plugin spec v1.1
 - **§3.6 Remote players (optional):** `PLUGIN_META["multiplayer"]` and `run(..., remote=)`: seat changes,
   decisions (tickets), betting windows, `settle`, events and chat, plus fair-play rules.
 - **`python -m casino.remote_sim <game>`** plays a game with simulated remote players and reports
@@ -32,6 +32,11 @@ versioned on its own (see the table under each release); `docs/GAME_SPEC.md` has
   hole cards. A table only offers as many AI seats as it has room for (one, heads-up).
 - **Roulette 1.3.0, Baccarat 1.2.0, Craps 1.2.0:** a betting window before every spin, coup or roll;
   AI players' chips show on the felt with their initial. In Craps the dice pass to AI shooters too.
+
+### Games in this release
+Blackjack 5.4.1, Texas Hold'em 1.1.1, Roulette 1.3.0, Baccarat 1.2.0 and Craps 1.2.0 (all updated
+for AI players); unchanged from 1.1.0: Slots 1.1.1 and Video Poker 1.0.1. The plugin spec is v1.1:
+it only adds §3.6, which is optional, so every v1.0 game still works.
 
 ## [1.1.0] — 2026-11-19
 
@@ -257,6 +262,7 @@ before 1.0.
 - **Legacy setting:** `plugin_overrides` is still read but not passed to games. Table rules replace
   it.
 
+[1.2.0]: https://github.com/ianjackson8/terminal_casino/releases/tag/v1.2.0
 [1.1.0]: https://github.com/ianjackson8/terminal_casino/releases/tag/v1.1.0
 [1.0.0]: https://github.com/ianjackson8/terminal_casino/releases/tag/v1.0.0
 [1.0.0-beta.4]: https://github.com/ianjackson8/terminal_casino/releases/tag/v1.0.0-beta.4

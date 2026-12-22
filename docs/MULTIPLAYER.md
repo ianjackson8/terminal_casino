@@ -1,6 +1,6 @@
 # Multiplayer: Claude at the table
 
-**Status:** design draft for Terminal Casino 1.2 · 2026-11-19
+**Status:** shipped in Terminal Casino 1.2.0 · 2026-12-22 (design written 2026-11-19)
 **Goes with:** [GAME_SPEC.md](GAME_SPEC.md) v1.1, §3.6 *Remote players*
 
 In 1.2, a Claude Code session can pull up a chair: it connects to the casino through an MCP server, picks a name, and plays at your table, with its own wallet, its own spot on the leaderboard, and table chat.

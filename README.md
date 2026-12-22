@@ -6,8 +6,8 @@
   <img alt="Version 1.2.0" src="https://img.shields.io/badge/version-1.2.0-FFD700?style=flat-square&labelColor=0B3D2E">
   <img alt="Python 3.10+" src="https://img.shields.io/badge/python-3.10%2B-0B3D2E?style=flat-square&logo=python&logoColor=FFD700">
   <img alt="Built with Rich" src="https://img.shields.io/badge/built%20with-rich-0B3D2E?style=flat-square">
-  <img alt="Games: 7" src="https://img.shields.io/badge/games-7%20%C2%B7%20blackjack%20%C2%B7%20roulette%20%C2%B7%20baccarat%20%C2%B7%20craps%20%C2%B7%20slots%20%C2%B7%20hold'em%20%C2%B7%20video%20poker-FFD700?style=flat-square&labelColor=0B3D2E">
-  <img alt="Tables: 22" src="https://img.shields.io/badge/tables-22-FFD700?style=flat-square&labelColor=0B3D2E">
+  <img alt="Games: 8" src="https://img.shields.io/badge/games-8%20%C2%B7%20blackjack%20%C2%B7%20roulette%20%C2%B7%20baccarat%20%C2%B7%20craps%20%C2%B7%20slots%20%C2%B7%20hold'em%20%C2%B7%20video%20poker%20%C2%B7%20mahjong-FFD700?style=flat-square&labelColor=0B3D2E">
+  <img alt="Tables: 26" src="https://img.shields.io/badge/tables-26-FFD700?style=flat-square&labelColor=0B3D2E">
   <img alt="Plugin spec v1.1" src="https://img.shields.io/badge/plugin%20spec-v1.1-D72027?style=flat-square">
 </p>
 
@@ -36,7 +36,7 @@ The lobby is a carousel. The game you're on sits in the middle in a gold frame, 
 
 ## What it does
 
-- **Runs a casino floor, not a menu.** Blackjack, Roulette, Baccarat, Craps, Slots, Texas Hold'em and Video Poker, each at one or more tables, like a $5 table, a high-roller room and a single-deck variant. Each table has its own stakes and rules.
+- **Runs a casino floor, not a menu.** Blackjack, Roulette, Baccarat, Craps, Slots, Texas Hold'em, Video Poker and Mahjong, each at one or more tables, like a $5 table, a high-roller room and a single-deck variant. Each table has its own stakes and rules.
 - **Keeps one wallet across every game.** Your balance moves from table to table, and the casino records every result.
 - **Remembers you.** Type your name and you're back where you left off: balance, lifetime stats, history and trophies, ranked on a leaderboard. It autosaves, or you can save by hand.
 - **Lets anyone add a game.** Drop a folder into `plugins/`, run the checker, and it's on the floor. Games stay runnable on their own.
@@ -120,6 +120,14 @@ No-limit or pot-limit Hold'em against up to five bots, on easy, normal or hard. 
 </picture>
 
 A draw-poker machine: bet 1–5 coins, hold cards with `1`–`5`, then draw. The paytable is always on screen, and the row you hit lights up. Tables pick the game (Jacks or Better, Bonus Poker or Deuces Wild), full or short pay, and whether you can press `H` for the best hold, worked out exactly. The table minimum is the coin. A royal flush on five coins pays the 4,000-coin bonus. Every paytable's return with perfect play is calculated exactly: Jacks or Better 9/6 returns 99.54%, and full-pay Deuces Wild 100.76%.
+
+### Mahjong
+
+<picture>
+  <img alt="American Mahjong at the American table: three opponents' boxes with LOSE badges, the MAHJONG reveal of Alex's Consecutive Run hand (R5, c30) won on Thelma's discard for 30 points, Alex's 14 tiles along the bottom, and a Closest hands panel and table log on the right" src="docs/readme/mahjong.svg" width="100%">
+</picture>
+
+Four-player mahjong against three bots, in two styles. **American** is played with jokers, the Charleston and an original card of 70 hands, the Terminal Casino 2027, written for this game. `C` shows the card with your closest hands at the top and the tiles each one still needs. **Cantonese** (Hong Kong) is played with chows, pungs and kongs, flowers and seasons, and faan scoring with every win counted line by line; `W` shows which discard gets you closest to ready, and which tiles win and for how many faan. Bots pick their hands, call discards and play safe on easy, normal or hard. You pay and collect at the end of each hand, and nobody pays more than they have. Leaving mid-hand makes your hand dead, and the bots finish it without you. Tables set the stake (what a 25-point hand pays in American, what a point pays in Cantonese), the minimum and limit faan, who pays for a discard, and how good the bots are.
 
 ### One house style
 
@@ -298,6 +306,7 @@ pip install -r requirements.txt && python3 main.py
 | `slots` | Slots | 1.1.1 | Main Floor · High Limit · Single Line (Diamond Sevens) · Gem Mine · Brass Bell · Night Sky | bundled with the release | — |
 | `poker` | Texas Hold'em | 1.1.1 | $1/$2 No-Limit · $5/$10 Pot-Limit · Heads-Up High Roller | bundled with the release | — |
 | `video_poker` | Video Poker | 1.0.1 | Jacks or Better 9/6 · Bonus Poker · Deuces Wild | bundled with the release | — |
+| `mahjong` | Mahjong | 1.1.1 | American · High Stakes · Cantonese · Cantonese High Stakes | bundled with the release | — |
 
 ## Adding a game
 
@@ -359,7 +368,8 @@ The current release is **1.2.0**. See the [changelog](CHANGELOG.md) for what's i
 | ✅ | Video Poker: Jacks or Better, Bonus Poker, Deuces Wild, with exact hold hints |
 | ✅ | Blackjack side bets (Perfect Pairs, 21+3) and up to three hands |
 | ✅ | 1.2: Claude Code sessions join as AI players through an MCP server, at five games |
-| 🚧 | Mahjong: American first, then Cantonese |
+| ✅ | Mahjong: American with an original card, and Cantonese with faan scoring |
+| ⏭️ | AI players at Mahjong |
 | ⏭️ | More games: keno, three card poker, sic bo… |
 | ⬜ | Richer per-game results in Stats |
 

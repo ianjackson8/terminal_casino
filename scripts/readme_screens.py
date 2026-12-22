@@ -414,6 +414,56 @@ def video_poker_screen(balance: float) -> None:
     save(ui.console, "video-poker", "Video Poker — Jacks or Better 9/6")
 
 
+def mahjong_screen(balance: float) -> None:
+    mods = _import_game("mahjong", ["play_mahjong", "mj_tui", "mj_bots"])
+    if mods is None:
+        return
+    pm, mt, mb = mods
+
+    class ScriptedUI(mt.RichUI):
+        '''Deals one hand, skips every pause and overlay, then leaves, so a real hand plays itself.'''
+        def __init__(self):
+            super().__init__()
+            self.dealt = False
+
+        def get_action(self, prompt, options, default=None, **kw):
+            values = [v for _, v, _ in options]
+            if "deal" in values or "next" in values:
+                if self.dealt:
+                    return "leave", None
+                self.dealt = True
+                return ("deal" if "deal" in values else "next"), None
+            return default, None
+
+        def pause(self, seconds):
+            return None
+
+        def show_overlay(self, *a, **kw):
+            return None
+
+        def refresh(self):
+            pass
+
+    settings = {**pm.load_settings(), "animate": False, "bot_delay": 0, "log_game": False}
+    table = _table("mahjong", "American")
+    for seed in range(400):        # a hand Alex wins, so the reveal shows a card line and the payout
+        ui = ScriptedUI()
+        game = pm.MahjongGame("Alex", balance, table, settings, ui, rng=random.Random(seed), plugin_mode=True)
+        game.log_game = False
+        game.seats[0].agent = mb.BotAgent("Alex", "normal", random.Random(seed))
+        game.play()
+        result = game.hand.result if game.hand is not None else None
+        if result is not None and getattr(result, "winner", None) == 0:
+            break
+    ui._prompt, ui._options, ui._default = "Play another hand?", \
+        [(("enter", " "), "next", "Next hand"), ("c", "card", "Card"), ("?", "help", "Rules"),
+         (("q", "Q", "esc"), "leave", "Leave table")], "next"
+    ui._overlay = None
+    ui.console = recorder(W, 34)
+    ui.console.print(ui._render(), height=34)
+    save(ui.console, "mahjong", "Mahjong — American")
+
+
 def main() -> None:
     print("Rendering README screens:")
     with tempfile.TemporaryDirectory() as tmp:
@@ -429,6 +479,7 @@ def main() -> None:
     slots_screen(balance)
     poker_screen(balance)
     video_poker_screen(balance)
+    mahjong_screen(balance)
     craps_screen(balance)
 
 

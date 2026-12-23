@@ -32,6 +32,8 @@ class Plugin:
     remote_capacity: Optional[Callable] = None      # optional remote_capacity(table) -> int (GAME_SPEC §3.6)
     options: dict = field(default_factory=dict)     # PLUGIN_META["options"]: the game's own options (§3.7)
     preview: Optional[Callable] = None              # optional preview_option(name, value, width) (§3.7)
+    trophies: list = field(default_factory=list)    # PLUGIN_META["trophies"]: the game's own trophies (§3.8)
+    render_view: Optional[Callable] = None          # optional render_view(view, width, height) (§3.9)
 
 
 @dataclass
@@ -90,5 +92,7 @@ def discover_plugins(plugins_dir: Path, log: LogFn = _default_log, blocked: List
             remote_capacity=getattr(report.module, "remote_capacity", None),
             options=meta.get("options") or {},
             preview=getattr(report.module, "preview_option", None),
+            trophies=list(meta.get("trophies") or []),
+            render_view=getattr(report.module, "render_view", None),
         ))
     return found

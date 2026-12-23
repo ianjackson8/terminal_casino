@@ -43,16 +43,23 @@ class SimBackend:
     '''Plays every simulated seat. Also the spec checker: it records anything the game gets wrong.'''
 
     def __init__(self, table: RemoteTable, players: int, seed: Optional[int] = None,
-                 timeout_rate: float = 0.08, churn: bool = True):
+                 timeout_rate: float = 0.08, churn: bool = True, people: int = 0,
+                 trophies: Optional[list] = None, views_path: Optional[str] = None):
         self.table = table
         self.rng = random.Random(seed)
         self.timeout_rate, self.churn = timeout_rate, churn
-        self.roster = [RemotePlayer(f"sim{i + 1}", NAMES[i % len(NAMES)], 500.0) for i in range(players)]
+        # the first `people` seats are friends at the --join client (kind "person"), the rest AI players
+        self.roster = [RemotePlayer(f"sim{i + 1}", NAMES[i % len(NAMES)], 500.0,
+                                    kind="person" if i < people else "ai") for i in range(players)]
+        self.trophy_ids = None if trophies is None else {t.get("id") for t in trophies if isinstance(t, dict)}
+        self.awards: Dict[str, List[str]] = {}
+        self._views = open(views_path, "w") if views_path else None
+        self._views_lock = threading.Lock()
         self.away: List[RemotePlayer] = []
         self.due: Dict[str, float] = {}           # player id -> when to answer the open ticket / window
         self.skip: set = set()                    # tickets or windows this player will let time out
         self.stats = {"boundaries": 0, "asks": 0, "answers": 0, "timeouts": 0, "windows": 0, "bets": 0,
-                      "settles": 0, "events": 0, "chat": 0, "joins": 0, "leaves": 0}
+                      "settles": 0, "events": 0, "chat": 0, "joins": 0, "leaves": 0, "updates": 0, "awards": 0}
         self.settled: Dict[str, float] = {p.id: 0.0 for p in self.roster}
         self.problems: List[str] = []
         self.warnings: List[str] = []
@@ -74,6 +81,22 @@ class SimBackend:
         self._running = False
         if self._thread:
             self._thread.join(timeout=2)
+        if self._views:
+            self._views.close()
+            self._views = None
+
+    def _save_view(self, kind: str, player, view: dict, options=None) -> None:
+        '''One JSON line per view, for scripts/guest_view.py and the render_view check (§3.9).'''
+        if not self._views:
+            return
+        rec = {"kind": kind, "player": player.label if player else None,
+               "player_kind": player.kind if player else None, "view": view}
+        if options is not None:
+            rec["options"] = options
+        with self._views_lock:
+            if self._views:
+                self._views.write(json.dumps(rec) + "\n")
+                self._views.flush()
 
     # -- hooks from RemoteTable --
 
@@ -102,6 +125,7 @@ class SimBackend:
                 self._problem(f"option {o!r} needs 'action' and 'label'")
         if check_answer(ticket.default, ticket.options):
             self._problem(f"default {ticket.default!r} isn't one of the options")
+        self._save_view("ask", player, ticket.view, ticket.options)
         self._schedule(player.id, id(ticket), ticket.deadline)
 
     def on_window(self, window) -> None:
@@ -115,6 +139,7 @@ class SimBackend:
                       if _available(window.view, p) >= float(ex.get("amount", 0) or 0)]
             if errors and all(errors):
                 self._problem(f"the game's validate refused its own example {ex!r} for every player: {errors[0]}")
+        self._save_view("window", None, window.view)
         for p in seated:
             self._schedule(p.id, id(window), window.deadline)
 
@@ -124,6 +149,21 @@ class SimBackend:
 
     def on_event(self, text: str) -> None:
         self.stats["events"] += 1
+
+    def on_update(self, player, view: dict) -> None:
+        self.stats["updates"] += 1
+        self._check_view(view, "update")
+        if player not in self.table.players:
+            self._problem(f"update sent to {player.label}, who isn't seated")
+        self._save_view("update", player, view)
+
+    def on_award(self, player, ids: list) -> None:
+        self.stats["awards"] += len(ids)
+        self.awards.setdefault(player.label, []).extend(ids)
+        if self.trophy_ids is not None:
+            for tid in ids:
+                if tid not in self.trophy_ids:
+                    self._problem(f"remote.award gave {tid!r}, which isn't in PLUGIN_META['trophies'] (§3.8)")
 
     def on_timeout(self, player) -> None:
         self.stats["timeouts"] += 1
@@ -217,9 +257,11 @@ class SimBackend:
                  f"  decisions asked / answered    {s['asks']} / {s['answers']}   timeouts {s['timeouts']}",
                  f"  betting windows / bets        {s['windows']} / {s['bets']}",
                  f"  settles                       {s['settles']}   events {s['events']}   chat {s['chat']}",
-                 f"  joins / leaves                {s['joins']} / {s['leaves']}"]
+                 f"  joins / leaves                {s['joins']} / {s['leaves']}",
+                 f"  view updates / trophies       {s['updates']} / {s['awards']}"]
         for p in self.roster:
-            lines.append(f"  {p.label:<18} balance {p.balance:>9.2f}   net {self.settled.get(p.id, 0):>+9.2f}")
+            lines.append(f"  {p.label:<18} balance {p.balance:>9.2f}   net {self.settled.get(p.id, 0):>+9.2f}"
+                         + (f"   ★ {', '.join(self.awards[p.label])}" if self.awards.get(p.label) else ""))
         if s["boundaries"] == 0:
             self.problems.append("seat_changes() was never called, so no remote player was ever seated")
         elif s["asks"] == 0 and s["windows"] == 0:
@@ -258,7 +300,8 @@ def _walk(obj, path: str = ""):
 
 
 def run_with_sim(plugin, player_name: str, balance: float, table: Optional[dict], players: int = 2,
-                 clock: float = 10.0, seed: Optional[int] = None, out=sys.stderr) -> float:
+                 clock: float = 10.0, seed: Optional[int] = None, out=sys.stderr, people: int = 0,
+                 views: Optional[str] = None) -> float:
     '''Run a plugin module's run() with simulated remote players; print the report to `out`.'''
     meta = getattr(plugin, "PLUGIN_META", {})
     if not meta.get("multiplayer"):
@@ -268,7 +311,8 @@ def run_with_sim(plugin, player_name: str, balance: float, table: Optional[dict]
     players = max(1, min(players, int(meta["multiplayer"].get("max_remote", players))))
     remote = RemoteTable(turn_seconds=clock)
     global last_sim
-    sim = last_sim = SimBackend(remote, players, seed=seed)
+    trophies = meta.get("trophies") if isinstance(meta.get("trophies"), list) else None
+    sim = last_sim = SimBackend(remote, players, seed=seed, people=people, trophies=trophies, views_path=views)
     remote.backend = sim
     sim.start()
     result = None
@@ -281,6 +325,11 @@ def run_with_sim(plugin, player_name: str, balance: float, table: Optional[dict]
         remote.close()
         sim.stop()
         print(sim.report(), file=out)
+        if isinstance(result, dict):
+            tids = result.get("trophies") or []
+            bad = [t for t in tids if trophies is not None and t not in sim.trophy_ids]
+            print(f"  host trophies: {', '.join(map(str, tids)) or 'none'}"
+                  + (f"   ✖ not declared: {', '.join(map(str, bad))}" if bad else ""), file=out)
     return result
 
 
@@ -317,12 +366,15 @@ def main() -> int:
     ap.add_argument("--clock", type=float, default=10.0, help="turn clock in seconds (default 10)")
     ap.add_argument("--balance", type=float, default=500.0, help="your balance")
     ap.add_argument("--seed", type=int)
+    ap.add_argument("--people", type=int, default=0, help="how many of the players are people, not AI (§3.9)")
+    ap.add_argument("--views", help="save every view the players get to this JSON-lines file (§3.9)")
     args = ap.parse_args()
     plugin, key = _load(args.game, args.key)
     table = _table(key, args.table)
     out = sys.stdout
     try:
-        result = run_with_sim(plugin, "You", args.balance, table, args.players, args.clock, args.seed, out=out)
+        result = run_with_sim(plugin, "You", args.balance, table, args.players, args.clock, args.seed, out=out,
+                              people=args.people, views=args.views)
     except KeyboardInterrupt:
         return 130
     print(f"  your balance: {result}", file=out)

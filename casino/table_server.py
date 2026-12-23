@@ -50,6 +50,7 @@ class Agent:
         self.leaving = False
         self.last_chat = 0.0
         self.rp: Optional[RemotePlayer] = None
+        self.latest_view: Optional[dict] = None     # newest remote.update view (§3.9)
 
     @property
     def name(self) -> str:
@@ -257,6 +258,28 @@ class TableServer:
                                  game=table.plugin.name)
                 self._seated_at = time.time()
             a.results.append({"net": net, "note": note, "balance": player.balance})
+            self._save(a)
+            self.cond.notify_all()
+
+    def on_update(self, player, view: dict) -> None:
+        '''A game's remote.update (§3.9): keep the newest view; people's clients draw it between turns.
+        AI players aren't sent these (they cost tokens and change nothing they can do).'''
+        with self.cond:
+            a = self._agent(player)
+            if a is not None:
+                a.latest_view = view
+                self.cond.notify_all()
+
+    def on_award(self, player, ids: list) -> None:
+        '''A game's remote.award (§3.8): unlock its trophies on that player's profile.'''
+        from casino import achievements
+        with self.cond:
+            a = self._agent(player)
+            table = self.host_table
+            if a is None or table is None:
+                return
+            for t in achievements.award_game(a.profile, table.plugin, ids):
+                a.events.append(f"★ Trophy: {t['name']} — {t['desc']}")
             self._save(a)
             self.cond.notify_all()
 

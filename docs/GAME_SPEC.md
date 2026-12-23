@@ -1,6 +1,6 @@
 # Terminal Casino — Game Plugin Spec
 
-**Status:** v1.2 · 2026-12-23, ships in Terminal Casino 1.3.0 (v1.0 frozen 2026-11-19; v1.1 added §3.6, Remote players; v1.2 adds §3.7, Game options. Both are optional)
+**Status:** v1.3 draft · 2026-12-23, ships in Terminal Casino 1.4.0 (v1.0 frozen 2026-11-19; v1.1 added §3.6, Remote players; v1.2 added §3.7, Game options; v1.3 adds §3.8, Game trophies, and §3.9, Views for people. All are optional)
 **Applies to:** every game installed under `plugins/`
 
 This document defines what a game must do to plug into Terminal Casino, and how it should look and feel once it's in. Sections marked **MUST** are enforced by the casino or will break things if ignored. **SHOULD** items are house style.
@@ -116,6 +116,7 @@ A module-level dict:
 | `rules` | `dict` | no | The table rules the game accepts, so the casino can run it at several tables (see §3.5). Requires `run()` to take `table`. |
 | `multiplayer` | `dict` | no | *(v1.1)* Remote players the game can seat: `{"mode": "seats" \| "shared", "max_remote": int}` (see §3.6). Requires `run()` to take `remote`. |
 | `options` | `dict` | no | *(v1.2)* The game's own display and comfort options, set on the casino's Settings page (see §3.7). Requires `run()` to take `table`. |
+| `trophies` | `list` | no | *(v1.3)* The game's own trophies: `[{"id", "name", "desc", "secret"?}]` (see §3.8). Requires `run()` to take `table`. |
 
 The loader falls back to the directory name for `name`, `""` for `description`, and `0.0` for `min_bet`. Don't rely on those fallbacks.
 
@@ -128,7 +129,8 @@ def run(player_name: str, balance: float, table: dict | None = None, remote=None
 `remote` is new in v1.1 and optional (§3.6). The casino only passes it to a game that declares `multiplayer` and whose `run()` has a `remote` parameter.
 
 - **Input:** the player's name and their whole current casino balance. Games that support tables also get `table` (see §3.5). The casino only passes `table` to a `run()` that has a `table` parameter, so two-argument games keep working.
-- **Return:** the player's balance when they leave the table, as a `float`.
+- **Return:** the player's balance when they leave the table, as a `float`. *(v1.3)* Or `{"balance": float, "trophies": [ids]}` when the casino supports it (§3.8).
+- *(v1.3)* **`table["casino"]`:** casinos from 1.4 add `{"version": "1.4.0", "spec": "1.3", "features": ["trophies", "views"]}` to `table`. Check `features` before using a v1.3 feature that an older casino wouldn't understand. When `table` or `"casino"` is missing, the casino is older: use none of them.
 - **MUST:** return a value `>= 0`. The game must never let the player bet more than they have.
 - **MUST:** return only through `return`. Never call `sys.exit()`, `exit()` or `quit()`, or raise `SystemExit`. The casino doesn't catch `SystemExit`, so it would close the whole casino.
 - **MUST:** give the player an explicit **leave table** action that ends `run()` and returns the balance.
@@ -344,6 +346,108 @@ PLUGIN_META = {
 - **MUST** (if `preview_option` is defined): be quick (well under 0.25 s), print nothing, have no side effects, fit within `width`, and import what it needs lazily (§4.4).
 - Options are stored in the casino's `game_settings.json` under `game_options` (§6). A saved value that's no longer valid, for example after the game drops a choice, is ignored with a warning and the default is used.
 - Adding an option, or a choice to one, is a MINOR version bump. Removing or renaming one is MINOR too: old saved values fall back to the default.
+
+### 3.8 Game trophies *(v1.3, optional)*
+
+The casino awards its own trophies from what it can see: money, visits, Vinnie, the bar, and from 1.4 a few per game built from play history. It can't see that you hit a natural or won with Thirteen Orphans. **Game trophies** are those moments, declared by the game and reported when they happen.
+
+**Declaring them:**
+
+```python
+PLUGIN_META = {
+    ...,
+    "trophies": [
+        {"id": "natural", "name": "Natural", "desc": "Get a blackjack"},
+        {"id": "five_card", "name": "Five-Card Charlie", "desc": "Win with five cards"},
+        {"id": "split_sweep", "name": "Clean Sweep", "desc": "Win both hands of a split"},
+        {"id": "dealer_bust_7", "name": "Bust Machine", "desc": "See the dealer bust 7 hands in a row", "secret": True},
+    ],
+}
+```
+
+| Key | Meaning |
+|---|---|
+| `id` | Lowercase, `a-z`, `0-9` and `_`, 2–24 characters, starting with a letter. Unique within the game. The casino stores it as `<game key>.<id>`, so it needn't be unique across games. **Never rename or reuse an id**: profiles keep it forever. |
+| `name` | 1–24 characters, title case, shown in gold on the Stats page. |
+| `desc` | 1–64 characters: how to earn it, said plainly ("Win a showdown with a pocket pair"). |
+| `secret` | Optional. `True` hides the name and desc on the Stats page until it's earned. |
+
+At most 16 per game. Aim for 4–8: a couple most players earn in their first few visits, a couple that take real luck or skill, and one or two rare ones. Don't duplicate the casino's own (a big win, a long session).
+
+**Reporting them for the host player:** `run()` may return a dict instead of a bare balance:
+
+```python
+return {"balance": balance, "trophies": ["natural", "split_sweep"]}
+```
+
+- `trophies` lists the ids earned **during this visit**, in any order. Repeats and already-earned ids are fine: the casino keeps each one once, and only announces new ones.
+- **MUST** return the dict only when `"trophies"` is in `table["casino"]["features"]` (§3.2). An older casino expects a number and would treat the dict as a crash. Otherwise return the bare balance as before.
+- Ids not in `PLUGIN_META["trophies"]` are ignored, with a warning in the Casino Floor log.
+- Ctrl-C and crashes roll the balance back, and the visit's trophies with it.
+- **SHOULD** tell the player in the table log when they earn one ("★ Natural"), and may show it more loudly. The casino announces it again on the Casino Floor when they leave.
+
+**Reporting them for remote players:**
+
+```python
+if hasattr(remote, "award"):
+    remote.award(player.id, ["natural"])     # or a single id
+```
+
+- Call it when the moment happens. The casino unlocks it on that player's profile and tells them.
+- `remote.award` exists from casino 1.4. Check with `hasattr`, as above.
+- The same rules apply: declared ids only, repeats are fine.
+
+**What makes a good trophy:**
+- **MUST** come from play the player can see happening, under the table's rules. Never from hidden information they couldn't know about.
+- **MUST NOT** pay money or change play. A trophy is a badge, nothing more.
+- **MUST NOT** be earnable by AI players or people in ways the host can't, or the reverse.
+- **SHOULD** depend on the game, not the stakes, so a $5 table and a $500 table earn it alike.
+- Adding a trophy is a MINOR version bump. Changing a desc is a PATCH. Removing one is MINOR: profiles that had it keep it, and it shows as "retired".
+
+### 3.9 Views for people *(v1.3, optional)*
+
+From casino 1.4, **people** can take remote seats as well as Claude: friends on your home network run `python main.py --join <host> <code>` on their own computer (see [MULTIPLAYER.md](MULTIPLAYER.md)). The casino handles joining, approval, profiles and the network. A game that declares `multiplayer` already works for them unchanged, since they use the same `remote.ask` and betting windows as AI players. Two optional additions make it feel like the real game instead of a form.
+
+**1. `remote.update`: keep their screen live between turns.** An AI player only needs a view when it's asked to decide. A person wants to watch the table: the deal, other players' moves, the dealer drawing.
+
+```python
+if hasattr(remote, "update"):
+    for p in remote.players:
+        remote.update(p.id, view_for(p))    # same view you'd pass to remote.ask
+```
+
+- Call it whenever what a seat can see changes in a way worth showing: a card dealt, a move by anyone, a discard, a reveal, a result. **Don't** call it every animation frame: the casino keeps only the newest view per player, and the client redraws a few times a second at most. About one call per visible event is right.
+- Same rules as `ask` views: JSON-serializable, has a `"phase"`, and **only what that seat may see** (§3.6, Fair play). Use the same builder for both, so they can't drift apart.
+- AI players aren't sent these (they cost tokens and don't change what an AI can do). Calling it for them is fine and costs nothing.
+- `RemotePlayer.kind` is `"ai"` or `"person"`, and `RemotePlayer.label` is `"Ada (AI)"` for an AI and just `"Ada"` for a person. Show `label`, as before. Use `kind` only if you really need to treat them differently, for example a longer "thinking…" text.
+- `remote.update` exists from casino 1.4. Check with `hasattr`, as above.
+
+**2. `render_view`: draw the table the way your game does.** Without it, the client draws a generic table from the view: cards, tiles, chips, seats and the pot, in the house style, but not your game's look. With it, the client calls your game:
+
+```python
+def render_view(view: dict, width: int, height: int):
+    """Draw what one seat sees, from its view alone. Returns a rich renderable."""
+```
+
+- `view` is any view you send through `ask`, `update` or a betting window, with the casino's `"you"` key added.
+- `width` × `height` is the space the client gives the table. The client keeps 7 rows for its title, the options bar and chat, so an 80×24 terminal gives **80×17** and 140×40 gives **140×33**. The renderable **MUST** fit within it: use the extra room when there is some, and stay readable at 80×17.
+- **Don't** draw the options, the turn clock or chat: the client draws those. Do show whose turn it is, everything on the table, and the seat's own cards or tiles prominently.
+- **MUST** be pure: a function of `view`, `width` and `height` only. No module state, no files, no prints, no `input()`, no randomness, no time. Each call stands alone. This is what keeps it fair: it can only show what the view holds.
+- **MUST** be quick: under 0.1 s.
+- **MUST** import heavy modules lazily (§4.4). The client imports `plugin.py` on the guest's machine just for this.
+- The guest's copy of the game draws the host's views. If the versions differ, the client falls back to the generic view and says so. So a game with `render_view` **SHOULD** keep its view keys stable within a minor version: add keys, don't rename or remove them.
+- **SHOULD** reuse the game's own drawing code (its tile, card and felt widgets) so the guest's screen looks like the host's. Refactoring the host screen into a function of a view is the usual way to get there.
+- **MUST** ship a `sample_views.jsonl` in the plugin folder: views covering every phase, so `casino.check` can draw them (§8.1). Make it like this:
+
+```bash
+python scripts/game_review.py <game> --remote 2 --people 1 --views /tmp/views.jsonl --keys "…play a few rounds…"
+python scripts/guest_view.py <game> /tmp/views.jsonl --sample 30   # writes <game>/sample_views.jsonl
+python scripts/guest_view.py <game> /tmp/views.jsonl --size 80x24  # see the guest's screen (--svg DIR to save)
+```
+
+**People at the table.** The rules in §3.6 apply to people unchanged: the same views, options, defaults and settling. People get a longer turn clock than AI players: `remote.turn_seconds` is the AI clock, and the casino applies the people's clock itself, so `ticket.seconds_left` is right for each player. If a person drops off the network mid-turn, their ticket times out to the default like anyone's, and they keep their seat until the next round boundary in case they reconnect.
+
+---
 
 ## 4. Runtime environment
 
@@ -589,6 +693,8 @@ Run it from the casino root. It prints a report for each game and a verdict: **R
 | `rules` declared but `run()` has no `table` parameter | error | §3.5 |
 | `multiplayer` (if declared) has a valid `mode` and a `max_remote` of 1–7, and `run()` has a `remote` parameter | error | §3.6 |
 | `options` (if declared) is a valid schema, like `rules`, and `run()` has a `table` parameter. `preview_option` (if defined) renders every choice and both bool values without raising or printing, in under 0.25 s | error | §3.7 |
+| `trophies` (if declared) is a list of 1–16 with valid, unique ids, names ≤ 24 and descs ≤ 64 characters, and `run()` has a `table` parameter | error | §3.8 |
+| `render_view` (if defined) takes `(view, width, height)`, and draws every view in `sample_views.jsonl` at 80×17 and 140×33 without raising or printing, within the height, in under 0.1 s | error | §3.9 |
 | Each configured table: valid id (unique), name, `min_bet`, `max_bet >= min_bet`, only declared rules with valid values, game accepts tables *(checked at startup, on save, and by the dev check; a bad table is skipped, not the whole game)* | error | §6 |
 | `plugin.py` imports without raising, exiting, printing or calling `input()` | error | §4.4 |
 | No heavy modules (PyTorch, NumPy, Matplotlib, pandas…) imported at module level | error | §4.4 |
@@ -618,6 +724,8 @@ The automated check can't play the game. Before enabling a game, also confirm:
 - [ ] *(Multiplayer games)* `python -m casino.remote_sim <game>` plays 50 rounds cleanly with 1 and with `max_remote` players, including timeouts and players leaving mid-round.
 - [ ] *(Multiplayer games)* Every `view` was read once by hand for hidden information.
 - [ ] *(Games with options)* Each option, changed on the Settings page, shows in the preview and takes effect at the next table visit.
+- [ ] *(Games with trophies)* Each trophy was earned once in play (a debug seed is fine) and shows on the Stats page; remote players get theirs through `remote.award`.
+- [ ] *(Games with `render_view`)* The guest's screen was looked at with `scripts/guest_view.py` at 80×24 and 140×40, in every phase, and matches what that seat should see.
 - [ ] The balance can never go negative, and no money is created for the human player.
 - [ ] Usable at 80×24 and at ≥100 columns with the side panel.
 - [ ] If it supports tables: a bet below `min_bet` or above `max_bet` is refused, and every declared rule visibly changes play.
@@ -632,7 +740,7 @@ Not part of the v1.0 contract. Each would arrive as an optional addition in a 1.
 
 1. **Ctrl-C semantics.** Should the casino keep the game's last known balance instead of rolling back? That would need games to report their balance as it changes (e.g. a callback), so rollback is the simpler default for now.
 2. **Explicit exit exception.** Provide `casino.GameExit(balance)` so deeply nested game code can leave without threading a return value up? It would conflict with "games don't import `casino.*`", so the alternative is for games to define their own internal exception and catch it in `plugin.py`.
-3. **Richer return value.** Return `{"balance": ..., "rounds": ..., "biggest_win": ...}` so the casino's stats screen can show per-game detail? Stay backwards compatible by still accepting a bare float. *Planned for 1.4, together with game trophies: see [docs/plans/1.4-game-trophies.md](plans/1.4-game-trophies.md).*
+3. **Richer return value.** Return `{"balance": ..., "rounds": ..., "biggest_win": ...}` so the casino's stats screen can show per-game detail? Stay backwards compatible by still accepting a bare float. *Trophies arrived in v1.3 (§3.8); per-game stats beyond those are still an idea.*
 4. **Shared UI kit.** Move the house style (`money`, key-caps footer, header, palette, key reader) into a small standalone package both the casino and the games depend on, instead of copy-paste.
 5. **Module isolation.** The loader could run each plugin with a scoped `sys.path` and clear its modules from `sys.modules` afterwards, which would remove the collision rule in §4.3.
 6. **Plugin API version.** Add `PLUGIN_META["api"] = 1` so the loader can reject or adapt to older plugins once the contract changes.

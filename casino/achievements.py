@@ -96,5 +96,33 @@ def check(ui, player, **event) -> List[Achievement]:
     return new
 
 
+def split_result(result):
+    '''A game's run() result: a bare balance, or {"balance": x, "trophies": [...]} (v1.3, GAME_SPEC §3.8).'''
+    if isinstance(result, dict):
+        trophies = result.get("trophies") or []
+        if isinstance(trophies, str):
+            trophies = [trophies]
+        return float(result["balance"]), [str(t) for t in trophies]
+    return float(result), []
+
+
+def award_game(profile, plugin, ids, log=None) -> list:
+    '''Unlock a game's own trophies on a profile, stored as "<game>.<id>". Returns the newly unlocked ones.
+    Ids the game didn't declare in PLUGIN_META["trophies"] are ignored (and logged).'''
+    declared = {t["id"]: t for t in getattr(plugin, "trophies", None) or [] if isinstance(t, dict) and "id" in t}
+    new = []
+    for tid in dict.fromkeys(ids):
+        t = declared.get(tid)
+        if t is None:
+            if log:
+                log(f"[yellow]{plugin.name} reported a trophy it didn't declare ({tid!r}); ignored[/]")
+            continue
+        key = f"{plugin.key}.{tid}"
+        if key not in profile.achievements:
+            profile.achievements[key] = time.time()
+            new.append(t)
+    return new
+
+
 def progress(profile) -> str:
     return f"{len(profile.achievements)}/{len(ALL)}"

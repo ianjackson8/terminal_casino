@@ -15,9 +15,11 @@ from __future__ import annotations
 
 import ast
 import builtins
+import contextlib
 import importlib.util
 import inspect
 import io
+import json
 import math
 import re
 import subprocess
@@ -36,7 +38,8 @@ KEY_RE = re.compile(r"^[a-z][a-z0-9_]*$")
 SEMVER_RE = re.compile(r"^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$")
 VERSION_TAG_RE = re.compile(r"^v\d+\.\d+\.\d+")
 
-META_FIELDS = {"name", "description", "min_bet", "version", "author", "api", "rules", "multiplayer", "options"}
+META_FIELDS = {"name", "description", "min_bet", "version", "author", "api", "rules", "multiplayer", "options",
+               "trophies"}
 HEAVY_MODULES = {"torch", "tensorflow", "jax", "numpy", "pandas", "scipy", "sklearn", "matplotlib",
                  "cv2", "pygame", "transformers"}
 GENERIC_MODULES = {"tui", "ui", "utils", "util", "helpers", "config", "settings", "strategy", "game",
@@ -357,6 +360,8 @@ def _check_run(r: Report) -> None:
     r.add(OK, "§3.2", "run()", "accepts (player_name, balance" + (", table=…)" if takes_table else ")"))
     _check_multiplayer(r, run)
     _check_options(r, takes_table)
+    _check_trophies(r, takes_table)
+    _check_render_view(r)
 
     schema = r.meta.get("rules")
     if schema is None:
@@ -441,6 +446,145 @@ def check_previews(preview, schema: dict, width: int = 60) -> List[str]:
             if elapsed > PREVIEW_SLOW_S:
                 problems.append(f"preview_option({name!r}, {value!r}) took {elapsed:.2f}s (keep it under {PREVIEW_SLOW_S}s)")
     return problems
+
+
+#== §3.9 views for people ==#
+
+GUEST_SIZES = ((80, 17), (140, 33))     # the space the --join client leaves for the table at 80x24 and 140x40
+RENDER_SLOW_S = 0.1
+SAMPLE_VIEWS = "sample_views.jsonl"
+
+
+def load_views(path) -> List[dict]:
+    '''The records in a views file written by `remote_sim --views` (one JSON object per line).'''
+    out = []
+    for line in Path(path).read_text().splitlines():
+        line = line.strip()
+        if line:
+            rec = json.loads(line)
+            out.append(rec if "view" in rec else {"kind": "view", "view": rec})
+    return out
+
+
+def render_lines(render_view, view: dict, width: int, height: int):
+    '''Render one view the way the client does. Returns (lines, seconds, printed text).'''
+    from rich.console import Console
+    console = Console(width=width, height=height, record=True, color_system="truecolor",
+                      force_terminal=True, file=io.StringIO())
+    buf = io.StringIO()
+    start = time.perf_counter()
+    with contextlib.redirect_stdout(buf):
+        renderable = render_view(view, width, height)
+    took = time.perf_counter() - start
+    console.print(renderable)
+    lines = console.export_text(styles=False).rstrip("\n").split("\n")
+    return lines, took, buf.getvalue()
+
+
+def check_render(render_view, records: List[dict], sizes=GUEST_SIZES) -> List[str]:
+    '''Problems with render_view over these views: raises, prints, too slow, or taller than it was given.'''
+    problems = []
+    for i, rec in enumerate(records):
+        view = rec.get("view")
+        where = f"view {i + 1} ({rec.get('kind', 'view')}, phase {view.get('phase') if isinstance(view, dict) else '?'})"
+        for w, h in sizes:
+            try:
+                lines, took, printed = render_lines(render_view, view, w, h)
+            except Exception as err:            # noqa: BLE001 - reporting it is the point
+                problems.append(f"{where} at {w}x{h}: render_view raised {type(err).__name__}: {err}")
+                continue
+            if printed:
+                problems.append(f"{where} at {w}x{h}: render_view printed to stdout; return a renderable instead")
+            if len(lines) > h:
+                problems.append(f"{where} at {w}x{h}: {len(lines)} lines tall, but only {h} were given")
+            if took > RENDER_SLOW_S:
+                problems.append(f"{where} at {w}x{h}: took {took * 1000:.0f} ms (limit {RENDER_SLOW_S * 1000:.0f} ms)")
+    return problems
+
+
+def _check_render_view(r: Report) -> None:
+    fn = getattr(r.module, "render_view", None)
+    if fn is None:
+        return
+    rule = "§3.9"
+    try:
+        params = list(inspect.signature(fn).parameters)
+    except (TypeError, ValueError):
+        params = []
+    if len(params) < 3:
+        r.add(ERROR, rule, "render_view", "render_view must take (view, width, height)")
+        return
+    if not r.meta.get("multiplayer"):
+        r.add(WARN, rule, "render_view", "render_view is only used for games that declare multiplayer")
+    sample = r.path / SAMPLE_VIEWS
+    if not sample.exists():
+        r.add(ERROR, rule, "render_view",
+              f"no {SAMPLE_VIEWS}: save views with `game_review.py --remote 2 --views {SAMPLE_VIEWS}` and keep "
+              "a few of each phase, so the check can draw them")
+        return
+    try:
+        records = load_views(sample)
+    except (OSError, ValueError) as err:
+        r.add(ERROR, rule, "render_view", f"{SAMPLE_VIEWS} isn't JSON lines: {err}")
+        return
+    if not records:
+        r.add(ERROR, rule, "render_view", f"{SAMPLE_VIEWS} is empty")
+        return
+    problems = check_render(fn, records)
+    for p in problems[:8]:
+        r.add(ERROR, rule, "render_view", p)
+    if len(problems) > 8:
+        r.add(ERROR, rule, "render_view", f"…and {len(problems) - 8} more")
+    if not problems:
+        r.add(OK, rule, "render_view", f"draws all {len(records)} sample views at 80x17 and 140x33")
+
+
+#== §3.8 trophies ==#
+
+TROPHY_ID = re.compile(r"^[a-z][a-z0-9_]{1,23}$")
+MAX_TROPHIES = 16
+
+
+def check_trophies(trophies) -> List[str]:
+    if not isinstance(trophies, list) or not trophies:
+        return ['"trophies" must be a non-empty list of {"id", "name", "desc"}']
+    problems, seen = [], set()
+    if len(trophies) > MAX_TROPHIES:
+        problems.append(f"at most {MAX_TROPHIES} trophies (got {len(trophies)})")
+    for i, t in enumerate(trophies):
+        if not isinstance(t, dict):
+            problems.append(f"trophy {i + 1} isn't a dict")
+            continue
+        tid = t.get("id")
+        if not isinstance(tid, str) or not TROPHY_ID.match(tid):
+            problems.append(f"trophy {i + 1}: id {tid!r} must be 2-24 chars of a-z, 0-9 and _, starting with a letter")
+        elif tid in seen:
+            problems.append(f"trophy id {tid!r} is used twice")
+        seen.add(tid)
+        name, desc = t.get("name"), t.get("desc")
+        if not isinstance(name, str) or not 1 <= len(name) <= 24:
+            problems.append(f"trophy {tid!r}: name must be 1-24 characters")
+        if not isinstance(desc, str) or not 1 <= len(desc) <= 64:
+            problems.append(f"trophy {tid!r}: desc must be 1-64 characters")
+        if "secret" in t and not isinstance(t["secret"], bool):
+            problems.append(f"trophy {tid!r}: secret must be true or false")
+        extra = set(t) - {"id", "name", "desc", "secret"}
+        if extra:
+            problems.append(f"trophy {tid!r}: unknown keys {sorted(extra)}")
+    return problems
+
+
+def _check_trophies(r: Report, takes_table: bool) -> None:
+    if "trophies" not in r.meta:
+        return
+    problems = check_trophies(r.meta["trophies"])
+    for p in problems:
+        r.add(ERROR, "§3.8", "Trophies", p)
+    if not takes_table:
+        r.add(ERROR, "§3.8", "Trophies", "run() needs a `table` parameter to see table['casino']['features'] "
+                                            "before returning trophies")
+    if not problems:
+        r.add(OK, "§3.8", "Trophies", f"{len(r.meta['trophies'])} declared")
 
 
 def _check_git(r: Report) -> None:

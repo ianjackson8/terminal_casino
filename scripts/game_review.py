@@ -105,20 +105,21 @@ class Session:
 
     def __init__(self, target: str, table: dict | None = None, cols: int = 140, rows: int = 40,
                  balance: float = 500.0, player: str = "Alex", python: str = sys.executable,
-                 remote: int = 0, clock: float = 10.0):
+                 remote: int = 0, clock: float = 10.0, people: int = 0, views: str | None = None):
         if target == "casino":
             argv = [python, "main.py"]
         else:
             if remote:      # simulated remote players (GAME_SPEC §3.6), via casino.remote_sim
                 call = ("from casino.remote_sim import run_with_sim; "
                         "r = run_with_sim(plugin, sys.argv[3], float(sys.argv[4]), t, "
-                        "players=int(sys.argv[5]), clock=float(sys.argv[6]), out=sys.stdout); ")
+                        "players=int(sys.argv[5]), clock=float(sys.argv[6]), out=sys.stdout, "
+                        "people=int(sys.argv[7]), views=sys.argv[8] or None); ")
             else:
                 call = "r = plugin.run(sys.argv[3], float(sys.argv[4]), **({'table': t} if t else {})); "
             code = ("import sys, json; sys.path.insert(0, sys.argv[1]); import plugin; "
                     "t = json.loads(sys.argv[2]); " + call + "print('RETURNED', r)")
             argv = [python, "-c", code, str(ROOT / "plugins" / target), json.dumps(table), player, str(balance),
-                    str(remote), str(clock)]
+                    str(remote), str(clock), str(people), str(Path(views).resolve()) if views else ""]
         self.cols, self.rows = cols, rows
         self.pid, self.fd = pty.fork()
         if self.pid == 0:
@@ -242,11 +243,15 @@ def main() -> int:
     ap.add_argument("--python", default=sys.executable, help="interpreter to run the game with")
     ap.add_argument("--remote", type=int, default=0, help="seat this many simulated remote players (GAME_SPEC §3.6)")
     ap.add_argument("--clock", type=float, default=10.0, help="turn clock for --remote, in seconds")
+    ap.add_argument("--people", type=int, default=0, help="with --remote: how many are people, not AI (§3.9)")
+    ap.add_argument("--views", help="with --remote: save every view they get to this JSON-lines file, "
+                                    "for scripts/guest_view.py (§3.9)")
     args = ap.parse_args()
 
     cols, rows = (int(n) for n in args.size.lower().split("x"))
     table = None if args.target == "casino" else find_table(args.target, args.table, args.option)
-    s = Session(args.target, table, cols, rows, args.balance, python=args.python, remote=args.remote, clock=args.clock)
+    s = Session(args.target, table, cols, rows, args.balance, python=args.python, remote=args.remote, clock=args.clock,
+                people=args.people, views=args.views)
     try:
         s.pump(args.start_wait)
         s.snap("00-start")

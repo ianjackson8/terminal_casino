@@ -22,15 +22,16 @@ TIMEOUTS_BEFORE_STANDING = 3
 
 
 class RemotePlayer:
-    def __init__(self, id: str, name: str, balance: float):
+    def __init__(self, id: str, name: str, balance: float, kind: str = "ai"):
         self.id = id
         self.name = name
+        self.kind = kind             # "ai" (a Claude session) or "person" (a friend at the --join client)
         self._balance = round(float(balance), 2)
         self.timeouts = 0            # in a row
 
     @property
     def label(self) -> str:
-        return f"{self.name} (AI)"
+        return f"{self.name} (AI)" if self.kind == "ai" else self.name
 
     @property
     def balance(self) -> float:
@@ -254,6 +255,21 @@ class RemoteTable:
 
     def event(self, text: str) -> None:
         self._notify("on_event", str(text))
+
+    def update(self, player_id: str, view: dict) -> None:
+        '''What this player can see has changed (v1.3, GAME_SPEC §3.9). Only the newest view counts.'''
+        player = self._player(player_id)
+        _check_view(view)
+        self._notify("on_update", player, view)
+
+    def award(self, player_id: str, trophies) -> None:
+        '''This player earned game trophies (v1.3, GAME_SPEC §3.8): ids from PLUGIN_META["trophies"].'''
+        player = self._player(player_id)
+        if isinstance(trophies, str):
+            trophies = [trophies]
+        ids = [str(t) for t in trophies or ()]
+        if ids:
+            self._notify("on_award", player, ids)
 
     def messages(self) -> List[tuple]:
         with self._lock:

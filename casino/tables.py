@@ -21,6 +21,9 @@ import re
 from dataclasses import dataclass, field
 from typing import Callable, Dict, List, Optional
 
+SPEC_VERSION = "1.3"
+FEATURES = ("trophies", "views")     # what a game may use: §3.8 trophies, §3.9 views for people
+
 ID_RE = re.compile(r"^[a-z][a-z0-9_]*$")
 RULE_TYPES = {"int", "float", "bool", "choice"}
 TABLE_FIELDS = {"id", "game", "name", "min_bet", "max_bet", "rules", "remote_seats", "turn_seconds"}
@@ -70,6 +73,7 @@ class Table:
                "max_bet": self.max_bet, "rules": dict(self.rules)}
         if getattr(self.plugin, "options", None):
             arg["options"] = dict(self.options)
+        arg["casino"] = casino_info()
         return arg
 
     def to_config(self) -> dict:
@@ -80,6 +84,12 @@ class Table:
         if self.turn_seconds != TURN_SECONDS[2]:
             cfg["turn_seconds"] = self.turn_seconds
         return cfg
+
+
+def casino_info() -> dict:
+    '''table["casino"] (v1.3, GAME_SPEC §3.2): which casino is running the game, and what it understands.'''
+    from casino import __version__
+    return {"version": __version__, "spec": SPEC_VERSION, "features": list(FEATURES)}
 
 
 #== Rule schema (declared by games) ==#

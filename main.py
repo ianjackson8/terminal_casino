@@ -147,12 +147,14 @@ def run_table(ui, table, player: Player, server: TableServer = None) -> bool:
     remote = server.attach(table) if server is not None else None
     ui.stop()
     error = None
+    trophies = []
     try:
         kwargs = {"table": table.to_run_arg()} if plugin.accepts_table else {}
         if remote is not None:
             kwargs["remote"] = remote            # AI players at this table (GAME_SPEC §3.6)
         result = plugin.run(player.name, player.balance, **kwargs)
-        player.balance = max(0.0, float(result))
+        balance, trophies = achievements.split_result(result)
+        player.balance = max(0.0, balance)
     except (KeyboardInterrupt, EOFError):
         player.balance = balance_before
         error = "interrupted"
@@ -174,6 +176,9 @@ def run_table(ui, table, player: Player, server: TableServer = None) -> bool:
         return False
 
     player.record_game(label, balance_before, time.monotonic() - started, game=plugin.name)
+    for t in achievements.award_game(player.profile, plugin, trophies, log=ui.log):
+        ui.log(f"[bold gold1]★ {esc(plugin.name)} trophy:[/] [bold]{esc(t['name'])}[/] [grey62]— {esc(t['desc'])}[/]")
+        player.dirty = True
     delta = player.balance - balance_before
     if delta > 0:
         ui.log(f"[bold]{esc(label)}[/]: won [green]{money(delta)}[/]")

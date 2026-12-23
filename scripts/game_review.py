@@ -185,7 +185,7 @@ class Session:
         self.frames.append((round(time.time() - self.t0, 2), name, "<br>".join(rows)))
 
     def returned(self) -> str | None:
-        found = re.findall(rb"RETURNED ([\d.]+)", self.raw)
+        found = re.findall(rb"RETURNED ([\d.]+|\{[^\r\n]*\})", self.raw)    # a balance, or {"balance", "trophies"}
         return found[-1].decode() if found else None
 
     def close(self) -> None:

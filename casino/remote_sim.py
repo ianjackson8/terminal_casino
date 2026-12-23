@@ -89,6 +89,8 @@ class SimBackend:
         '''One JSON line per view, for scripts/guest_view.py and the render_view check (§3.9).'''
         if not self._views:
             return
+        if player is not None:      # as the casino sends it: with "you" (GAME_SPEC §3.6)
+            view = {**view, "you": {"name": player.name, "label": player.label, "balance": player.balance}}
         rec = {"kind": kind, "player": player.label if player else None,
                "player_kind": player.kind if player else None, "view": view}
         if options is not None:

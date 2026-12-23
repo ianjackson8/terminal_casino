@@ -699,7 +699,7 @@ class TableServer:
             if (seen is not None and agent.kind == "person" and agent.view_seq > seen
                     and agent.latest_view is not None and agent.status == "seated"):
                 return {"status": "watching", "view": self._view(agent, agent.latest_view), "seq": agent.view_seq,
-                        "since": self._since(agent)}
+                        "since": self._since(agent), **self._open_for(agent)}
             left = deadline - time.monotonic()
             if left <= 0:
                 where = {"lobby": "in the lobby (call join(table_id) to sit down)",
@@ -709,6 +709,7 @@ class TableServer:
                 out = {"status": "waiting", "where": where, "since": self._since(agent)}
                 if agent.kind == "person":
                     out["seq"] = agent.view_seq
+                    out.update(self._open_for(agent))
                 return out
             self.cond.wait(min(left, 1.0))
 
@@ -840,6 +841,13 @@ class TableServer:
         bal = agent.rp.balance if agent.rp is not None else agent.profile.balance
         out["you"] = {"name": agent.name, "label": agent.label, "balance": bal}
         return out
+
+    def _open_for(self, agent: Agent) -> dict:
+        '''For people's clients: is a turn or a betting window still open for them (so a stale one is cleared)?'''
+        r = self.remote
+        window = r.window if r is not None else None
+        return {"turn_open": r is not None and r.ticket_for(agent.id) is not None,
+                "betting_open": window is not None and agent.id in window.bets and not window.ready(agent.id)}
 
     def _since(self, agent: Agent) -> list:
         out = list(agent.events)

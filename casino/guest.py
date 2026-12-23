@@ -181,6 +181,19 @@ def generic_view(view: dict, width: int, height: int):
     return Panel(Group(*parts), title="[grey62]generic view[/]", border_style="grey35", height=height)
 
 
+PICK_FIELDS = ("numbers", "which", "number", "point", "on_number")
+
+
+def bet_field(bet: dict):
+    '''The part of an example bet a guest picks besides the amount (numbers, which dozen…), if any.'''
+    return next((k for k in PICK_FIELDS if k in bet), None)
+
+
+def parse_pick(x: str):
+    '''"17" → 17, but "00" stays "00" (American double zero) and words stay words.'''
+    return int(x) if x.isdigit() and not (len(x) > 1 and x.startswith("0")) else x
+
+
 def bet_name(bet: dict) -> str:
     '''A short name for a bet from a betting window's examples, whatever keys the game uses.'''
     kind = next((str(bet[k]) for k in ("on", "kind", "type", "bet", "name") if k in bet), "bet")
@@ -211,6 +224,8 @@ class Client:
         self.deadline = 0.0
         self.betting = False
         self.my_bets: List[dict] = []
+        self.bet_page = 0                         # which 9 of the betting window's examples the keys pick
+        self.window_examples: List[dict] = []     # kept apart: live updates during the window may not carry them
         self.seq = 0
         self.mode = "normal"                      # normal · chat · amount · bet · confirm_leave
         self.typed = ""
@@ -322,11 +337,18 @@ class Client:
             self.deadline = time.monotonic() + float(r.get("seconds_left", 30))
             if not self.betting:
                 self.my_bets = list(r.get("your_bets") or [])
+                self.bet_page = 0
                 self.bell()
+            self.window_examples = list(r["view"].get("examples") or [])
             self.betting, self.status = True, "seated"
         elif st == "watching":
             self.view = r["view"]
             self.status = "seated"
+        if st in ("watching", "waiting"):
+            if r.get("turn_open") is False and self.options:
+                self.options, self.mode = [], ("normal" if self.mode == "amount" else self.mode)
+            if r.get("betting_open") is False and self.betting:
+                self.betting, self.mode = False, ("normal" if self.mode == "bet" else self.mode)
         elif st == "result":
             net = float(r.get("net", 0))
             colour = "green" if net > 0 else "red" if net < 0 else "grey70"
@@ -475,16 +497,23 @@ class Client:
 
     # betting windows: build bets from the view's examples
     def examples(self) -> List[dict]:
-        return list((self.view or {}).get("examples") or [])
+        return list(self.window_examples)
 
     def bet_key(self, k: str) -> None:
         ex = self.examples()
-        if k.isdigit() and 1 <= int(k) <= min(len(ex), 9):
-            self.bet_template = ex[int(k) - 1]
+        page = ex[self.bet_page * 9:self.bet_page * 9 + 9]
+        if k.isdigit() and 1 <= int(k) <= len(page):
+            self.bet_template = page[int(k) - 1]
             self.mode = "bet"
             amt = self.bet_template.get("amount", (self.table or {}).get("min_bet", 1))
-            nums = self.bet_template.get("numbers")
-            self.typed = (" ".join(str(x) for x in nums) + " / " if isinstance(nums, list) else "") + f"{amt:g}"
+            field = bet_field(self.bet_template)
+            pick = self.bet_template.get(field) if field else None
+            if isinstance(pick, list):
+                pick = " ".join(str(x) for x in pick)
+            self.typed = (f"{pick} / " if field else "") + f"{amt:g}"
+        elif k in ("left", "right", "tab") and len(ex) > 9:
+            pages = (len(ex) + 8) // 9
+            self.bet_page = (self.bet_page + (-1 if k == "left" else 1)) % pages
         elif k == "backspace" and self.my_bets:
             self.my_bets.pop()
             self.send_bets(done=False)
@@ -526,12 +555,14 @@ class Client:
                 self.notice = "type an amount"
         elif mode == "bet" and self.bet_template:
             bet = dict(self.bet_template)
+            field = bet_field(bet)
             try:
-                if "/" in text:
-                    nums, _, amt = text.partition("/")
-                    bet["numbers"] = [int(x) for x in nums.replace(",", " ").split()]
+                if "/" in text and field:
+                    picks, _, amt = text.partition("/")
+                    values = [parse_pick(x) for x in picks.replace(",", " ").split()]
+                    bet[field] = values if isinstance(bet[field], list) else (values[0] if values else bet[field])
                 else:
-                    amt = text
+                    amt = text.split("/")[-1]
                 bet["amount"] = float(amt.replace("$", "").replace(",", ""))
             except ValueError:
                 self.notice = "numbers / amount, like: 17 / 5"
@@ -639,9 +670,12 @@ class Client:
                 body.append(f"(+{len(self.options) - 9}: ←→ ↵)", "grey62")
         elif self.betting:
             title, style = f"Place your bets · {left}s", GOLD
-            for i, ex in enumerate(self.examples()[:9]):
+            ex = self.examples()
+            for i, e in enumerate(ex[self.bet_page * 9:self.bet_page * 9 + 9]):
                 body.append(f" {i + 1} ", f"bold black on {GOLD}")
-                body.append(f" {bet_name(ex)}  ")
+                body.append(f" {bet_name(e)}  ")
+            if len(ex) > 9:
+                body.append(f"←→ more ({self.bet_page + 1}/{(len(ex) + 8) // 9}) ", "grey62")
             total = sum(float(b.get("amount", 0)) for b in self.my_bets)
             body.append(f"· {len(self.my_bets)} bet(s) {money(total)} · ⌫ undo · Space done", "grey70")
         else:

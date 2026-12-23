@@ -176,6 +176,7 @@ def run_table(ui, table, player: Player, server: TableServer = None) -> bool:
         return False
 
     player.record_game(label, balance_before, time.monotonic() - started, game=plugin.name)
+    achievements.check_game(ui, player, plugin, table.min_bet, player.balance - balance_before)
     for t in achievements.award_game(player.profile, plugin, trophies, log=ui.log):
         ui.log(f"[bold gold1]★ {esc(plugin.name)} trophy:[/] [bold]{esc(t['name'])}[/] [grey62]— {esc(t['desc'])}[/]")
         player.dirty = True
@@ -270,7 +271,7 @@ def lobby_loop(ui, all_plugins: list, settings: dict, store: ProfileStore, playe
         elif action in ("up", "down"):
             lobby.move_table(-1 if action == "up" else 1)
         elif action == "stats":
-            stats_page(ui, player, others=store.all())
+            stats_page(ui, player, others=store.all(), plugins=ordered_plugins(all_plugins, settings))
         elif action == "help":
             intro_page(ui, player, settings)
         elif action == "bar":

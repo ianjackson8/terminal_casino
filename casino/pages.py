@@ -245,26 +245,65 @@ def _history(player, width: int, height: int):
     return t
 
 
-def _trophies(player, width: int, height: int):
+def _trophy_rows(player, plugins) -> list:
+    '''Every trophy as a row: ("head", text) or ("row", mark, name, desc, when).'''
     from casino import achievements
     p = player.profile
-    t = Table(box=None, show_header=False, expand=True, pad_edge=False, padding=(0, 2))
-    t.add_column(no_wrap=True)
-    t.add_column(style="bold", no_wrap=True)
-    t.add_column(ratio=1)
-    t.add_column(style="grey62", no_wrap=True, justify="right")
-    for a in achievements.ALL:
-        when = p.achievements.get(a.id)
+    rows = []
+
+    def add(key, name, desc, secret=False, retired=False):
+        when = p.achievements.get(key)
         if when:
-            t.add_row(Text("★", "bold gold1"), Text(a.name, "bold gold1"), Text(a.desc, "grey85"),
-                      datetime.fromtimestamp(when).strftime("%b %d"))
-        elif a.secret:
-            t.add_row(Text("☆", "grey35"), Text("???", "grey42"), Text("A secret. Keep playing.", "grey42 italic"), "")
+            rows.append(("row", Text("★", "bold gold1"), Text(name, "bold gold1"),
+                         Text(desc + ("  (retired)" if retired else ""), "grey85"),
+                         datetime.fromtimestamp(when).strftime("%b %d")))
+        elif secret:
+            rows.append(("row", Text("☆", "grey35"), Text("???", "grey42"), Text("A secret. Keep playing.", "grey42 italic"), ""))
         else:
-            t.add_row(Text("☆", "grey42"), Text(a.name, "grey50"), Text(a.desc, "grey50"), "")
-    head = Text.assemble(("Trophies  ", "bold gold1"), (achievements.progress(p), "bold"),
-                         ("  unlocked", "grey62"))
-    return Group(head, Text(""), t)
+            rows.append(("row", Text("☆", "grey42"), Text(name, "grey50"), Text(desc, "grey50"), ""))
+
+    have = sum(1 for a in achievements.ALL if a.id in p.achievements)
+    rows.append(("head", Text.assemble(("Casino  ", "bold cyan"), (f"{have}/{len(achievements.ALL)}", "grey62"))))
+    for a in achievements.ALL:
+        add(a.id, a.name, a.desc, a.secret)
+    for pl in plugins:
+        trophies = achievements.game_trophies(pl)
+        keys = {t["key"] for t in trophies}
+        retired = [k for k in p.achievements if k.startswith(pl.key + ".") and k not in keys]
+        have = sum(1 for t in trophies if t["key"] in p.achievements) + len(retired)
+        rows.append(("head", Text("")))
+        rows.append(("head", Text.assemble((f"{pl.name}  ", "bold cyan"), (f"{have}/{len(trophies)}", "grey62"))))
+        for t in trophies:
+            add(t["key"], t["name"], t["desc"], t.get("secret", False))
+        for k in retired:
+            add(k, k.split(".", 1)[1].replace("_", " ").title(), "No longer offered by the game", retired=True)
+    return rows
+
+
+def _trophies_view(plugins, scroll: list):
+    def view(player, width: int, height: int):
+        from casino import achievements
+        rows = _trophy_rows(player, plugins)
+        room = max(3, height - 3)
+        scroll[0] = max(0, min(scroll[0], len(rows) - room))
+        shown = rows[scroll[0]:scroll[0] + room]
+        t = Table(box=None, show_header=False, expand=True, pad_edge=False, padding=(0, 2))
+        t.add_column(no_wrap=True)
+        t.add_column(style="bold", no_wrap=True)
+        t.add_column(ratio=1, no_wrap=True, overflow="ellipsis")
+        t.add_column(style="grey62", no_wrap=True, justify="right")
+        for r in shown:
+            if r[0] == "head":
+                t.add_row("", r[1], "", "")
+            else:
+                t.add_row(*r[1:])
+        more = ""
+        if len(rows) > room:
+            more = f"  ·  ↑↓ scroll  {scroll[0] + 1}–{scroll[0] + len(shown)} of {len(rows)}"
+        head = Text.assemble(("Trophies  ", "bold gold1"), (achievements.progress(player.profile, plugins), "bold"),
+                             ("  unlocked", "grey62"), (more, "grey50"))
+        return Group(head, Text(""), t)
+    return view
 
 
 def _leaders_view(others):
@@ -275,18 +314,20 @@ def _leaders_view(others):
     return view
 
 
-def stats_page(ui, player, others=()) -> None:
+def stats_page(ui, player, others=(), plugins=()) -> None:
     if not ui.interactive:
         ui.show_info(f"Stats — {player.name}", _overview(player, 80, 30))
         return
     tab = 0
-    views = (_overview, _games, _history, _trophies, _leaders_view(others))
+    scroll = [0]
+    views = (_overview, _games, _history, _trophies_view(list(plugins), scroll), _leaders_view(others))
 
     def build(width, height):
         body = views[tab](player, width, height - 2)
         return Group(_tabs(STAT_TABS, tab), Text(""), body)
 
-    options = ([(("left", "h"), "prev", ""), (("right", "l", "tab"), "next", "Switch tab")]
+    options = ([(("left", "h"), "prev", ""), (("right", "l", "tab"), "next", "Switch tab"),
+                (("up", "k"), "up", None), (("down", "j"), "down", None)]
                + [(str(i + 1), f"t{i}", None) for i in range(len(STAT_TABS))]      # hidden: jump to tab
                + [(("esc", "q", "s", "enter"), "back", "Back to lobby")])
     try:
@@ -295,7 +336,9 @@ def stats_page(ui, player, others=()) -> None:
             action = ui.choose("[bold]Stats[/]", options)
             if action == "back":
                 return
-            if action == "prev":
+            if action in ("up", "down"):
+                scroll[0] += -3 if action == "up" else 3
+            elif action == "prev":
                 tab = (tab - 1) % len(STAT_TABS)
             elif action == "next":
                 tab = (tab + 1) % len(STAT_TABS)

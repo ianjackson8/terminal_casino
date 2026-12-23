@@ -124,5 +124,70 @@ def award_game(profile, plugin, ids, log=None) -> list:
     return new
 
 
-def progress(profile) -> str:
-    return f"{len(profile.achievements)}/{len(ALL)}"
+#== Trophies for each game (1.4) ==#
+# The casino's own, from what it records about every visit (no game changes needed), stored as
+# "<game key>:<kind>"; and the game's own (GAME_SPEC §3.8), stored as "<game key>.<id>".
+
+BIG_VISIT_X = 25            # "a big night": win this many times the table minimum in one visit
+LIFETIME_UP = 500.0
+VISITS = 10
+
+CASINO_KINDS = (
+    ("visits", "Regular", f"Play {VISITS} visits of {{game}}"),
+    ("big_visit", "Big Night", f"Win {BIG_VISIT_X}x the table minimum in one visit"),
+    ("lifetime", "In the Black", f"Reach +${LIFETIME_UP:,.0f} lifetime at {{game}}"),
+)
+
+
+def game_stats(profile, game_name: str) -> tuple:
+    '''(visits, lifetime net) at every table of one game.'''
+    visits, net = 0, 0.0
+    for g in profile.games.values():
+        if g.game == game_name:
+            visits += g.played
+            net += g.net
+    return visits, net
+
+
+def game_trophies(plugin) -> List[dict]:
+    '''Every trophy for one game: the casino's own first, then the game's. Each has a stored "key".'''
+    out = []
+    for kind, name, desc in CASINO_KINDS:
+        out.append({"key": f"{plugin.key}:{kind}", "name": name, "desc": desc.format(game=plugin.name),
+                    "source": "casino"})
+    for t in getattr(plugin, "trophies", None) or []:
+        if isinstance(t, dict) and "id" in t:
+            out.append({"key": f"{plugin.key}.{t['id']}", "name": t.get("name", t["id"]), "desc": t.get("desc", ""),
+                        "secret": bool(t.get("secret")), "source": "game"})
+    return out
+
+
+def check_game(ui, player, plugin, min_bet: float, delta: float) -> list:
+    '''After a visit to one of the game's tables: unlock the casino's own trophies for that game.'''
+    p = player.profile
+    visits, net = game_stats(p, plugin.name)
+    hits = {"visits": visits >= VISITS,
+            "big_visit": min_bet > 0 and delta >= BIG_VISIT_X * min_bet,
+            "lifetime": net >= LIFETIME_UP}
+    new = []
+    for kind, name, desc in CASINO_KINDS:
+        key = f"{plugin.key}:{kind}"
+        if hits[kind] and key not in p.achievements:
+            p.achievements[key] = time.time()
+            new.append(name)
+            ui.log(f"[bold gold1]★ {plugin.name} trophy:[/] [bold]{name}[/] [grey62]— {desc.format(game=plugin.name)}[/]")
+    if new:
+        player.dirty = True
+    return new
+
+
+def total(plugins=()) -> int:
+    return len(ALL) + sum(len(game_trophies(pl)) for pl in plugins)
+
+
+def progress(profile, plugins=()) -> str:
+    known = set(BY_ID)
+    for pl in plugins:
+        known.update(t["key"] for t in game_trophies(pl))
+    have = sum(1 for k in profile.achievements if k in known) if plugins else len(profile.achievements)
+    return f"{have}/{total(plugins)}"

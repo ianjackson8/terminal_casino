@@ -7,6 +7,11 @@ run/table_server.json (mode 600) for the MCP server to read. One JSON object per
     → {"id": 7, "token": "…", "player": "p_3f9a…", "op": "act", "args": {"action": "hit"}}
     ← {"id": 7, "ok": true, "result": {"accepted": true}}
 
+From 1.4 it also has a second listener for **people** (friends at `python main.py --join`), see
+`start_guests`: on 127.0.0.1, or on the home network when the host turns that on in Settings. Guests
+sign in with the casino's join code (shown in the lobby) instead of the token file, then use the same
+operations with their player id.
+
 It also is the *backend* of the `remote` object a game gets (casino/remote.py): it hears about
 turns, betting windows, events and settles, and passes them on to each AI player.
 See docs/MULTIPLAYER.md.
@@ -31,17 +36,50 @@ from casino.profiles import Profile
 from casino.remote import RemotePlayer, RemoteTable
 from casino.tables import bet_range, rules_summary
 from casino.tui import money
+from rich.markup import escape as esc_markup
 
 NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 ._'-]{0,22}[A-Za-z0-9.]$")
 WAIT_MAX = 30.0
 CHAT_GAP = 5.0
 
 
+GUEST_PORT = 47100
+CODE_ALPHABET = "ACDEFGHJKMNPQRTUVWXY34679"     # no 0/O, 1/I/L, 2/Z, 5/S, 8/B
+MAX_FAILS, LOCKOUT_S = 5, 300.0
+PEOPLE_SECONDS = 90
+
+
+def new_code() -> str:
+    return "".join(secrets.choice(CODE_ALPHABET) for _ in range(6))
+
+
+def show_code(code: str) -> str:
+    return f"{code[:3]}-{code[3:]}"
+
+
+def lan_address() -> str:
+    '''This machine's address on the home network (no packets are sent).'''
+    import socket
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        s.connect(("10.255.255.255", 1))
+        return s.getsockname()[0]
+    except OSError:
+        return "127.0.0.1"
+    finally:
+        s.close()
+
+
 class Agent:
-    def __init__(self, profile: Profile, new: bool):
-        self.id = "p_" + secrets.token_hex(12)          # also the secret the MCP server holds
+    def __init__(self, profile: Profile, new: bool, kind: str = "ai"):
+        self.id = "p_" + secrets.token_hex(12)          # also the secret the MCP server (or guest client) holds
         self.profile = profile
         self.new = new
+        self.kind = kind                                 # "ai" (MCP) or "person" (the --join client)
+        self.connected = True                            # people: is their client connected right now
+        self.view_seq = 0                                # bumps with every remote.update
+        self.conns = 0                                   # people: open client connections
+        self.shown: set = set()                          # people: tickets/windows already sent (once each)
         self.table_id: Optional[str] = None
         self.status = "lobby"          # lobby · pending · approved (waiting for the host) · seated
         self.events: deque = deque(maxlen=200)
@@ -58,7 +96,7 @@ class Agent:
 
     @property
     def label(self) -> str:
-        return f"{self.profile.name} (AI)"
+        return f"{self.profile.name} (AI)" if self.kind == "ai" else self.profile.name
 
 
 class TableServer:
@@ -77,6 +115,10 @@ class TableServer:
         self._server: Optional[socketserver.ThreadingTCPServer] = None
         self._seated_at = 0.0
         self._waiting = 0                                # wait_for_turn calls in progress
+        self.code = new_code()                           # what friends type to join (people only)
+        self._guests: Optional[socketserver.ThreadingTCPServer] = None
+        self.guest_addr: Optional[tuple] = None          # (host, port) the guest listener is on
+        self._fails: Dict[str, list] = {}                # ip -> [count, locked_until]
 
     # == lifecycle ==
 
@@ -113,7 +155,242 @@ class TableServer:
         os.replace(tmp, path)
         return port
 
+    # == people: the guest listener (1.4) ==
+
+    def start_guests(self) -> Optional[tuple]:
+        '''Listen for friends' --join clients: on the home network if the host allows it, else only on this
+        machine (a second terminal). Restarts the listener if it was running. Returns (address, port).'''
+        self.stop_guests()
+        server = self
+        lan = bool(self.settings.get("lan_enabled"))
+        port = int(self.settings.get("lan_port") or GUEST_PORT)
+
+        class Handler(socketserver.StreamRequestHandler):
+            def handle(self):
+                ip = self.client_address[0]
+                me = None
+                try:
+                    for raw in self.rfile:
+                        if len(raw) > 65536:
+                            break
+                        try:
+                            req = json.loads(raw)
+                            if not isinstance(req, dict):
+                                raise ValueError
+                        except ValueError:
+                            self._send({"ok": False, "error": "bad request"})
+                            continue
+                        reply = server.handle_guest(req, ip)
+                        who = None
+                        if reply.get("ok") and isinstance(reply.get("result"), dict) and reply["result"].get("player"):
+                            who = reply["result"]["player"]
+                        elif reply.get("ok") and req.get("player") in server.agents:
+                            who = req.get("player")
+                        if who and me is None:
+                            me = who
+                            server._conn_open(me)
+                        self._send(reply)
+                except OSError:
+                    pass
+                finally:
+                    if me:
+                        server._conn_closed(me)
+
+            def _send(self, obj):
+                self.wfile.write((json.dumps(obj) + "\n").encode())
+                self.wfile.flush()
+
+        socketserver.ThreadingTCPServer.allow_reuse_address = True
+        try:
+            self._guests = socketserver.ThreadingTCPServer(("0.0.0.0" if lan else "127.0.0.1", port), Handler)
+        except OSError as err:
+            self.log(f"[yellow]Friends can't join this visit: port {port} is busy ({err}). "
+                     "Change the port in Settings.[/]")
+            self._guests = None
+            return None
+        self._guests.daemon_threads = True
+        threading.Thread(target=self._guests.serve_forever, daemon=True).start()
+        self.guest_addr = (lan_address() if lan else "127.0.0.1", port)
+        return self.guest_addr
+
+    def stop_guests(self) -> None:
+        if self._guests is not None:
+            self._guests.shutdown()
+            self._guests.server_close()
+            self._guests = None
+            self.guest_addr = None
+
+    def new_join_code(self) -> str:
+        with self.lock:
+            self.code = new_code()
+        return self.code
+
+    def guest_line(self) -> Optional[str]:
+        '''For the lobby: where friends join, and the code.'''
+        if self.guest_addr is None:
+            return None
+        host, port = self.guest_addr
+        where = host if port == GUEST_PORT else f"{host}:{port}"
+        return f"{where} · code {show_code(self.code)}"
+
+    def _conn_open(self, player_id: str) -> None:
+        with self.cond:
+            a = self.agents.get(player_id)
+            if a is not None:
+                a.conns += 1
+
+    def _conn_closed(self, player_id: str) -> None:
+        with self.cond:
+            a = self.agents.get(player_id)
+            if a is None:
+                return
+            a.conns = max(0, a.conns - 1)
+            if a.conns == 0:
+                self._guest_gone(player_id)
+
+    def _guest_gone(self, player_id: str) -> None:
+        with self.cond:
+            a = self.agents.get(player_id)
+            if a is None or a.kind != "person" or not a.connected:
+                return
+            a.connected = False
+            self.log(f"[cyan]{esc_markup(a.label)}[/] lost their connection"
+                     + (" (their seat is kept)." if a.status == "seated" else "."))
+            self.cond.notify_all()
+
+    def handle_guest(self, req: dict, ip: str) -> dict:
+        '''A request from a --join client. "hello" and "sign_in" need no player; everything else needs a
+        signed-in person's player id. The AI token is never accepted here, nor needed.'''
+        rid = req.get("id")
+        op, args = req.get("op"), req.get("args") or {}
+        if not isinstance(args, dict):
+            return {"id": rid, "ok": False, "error": "args must be an object"}
+        try:
+            if op == "hello":
+                return {"id": rid, "ok": True, "result": self.op_hello()}
+            if op == "sign_in":
+                return {"id": rid, "ok": True, "result": self.op_sign_in(ip, **args)}
+            agent = self.agents.get(req.get("player") or "")
+            if agent is None or agent.kind != "person":
+                return {"id": rid, "ok": False, "error": "sign in first"}
+            if not agent.connected:
+                with self.cond:
+                    agent.connected = True
+                    self.log(f"[cyan]{esc_markup(agent.label)}[/] is back.")
+            if op == "status":
+                result = self.op_status(agent.id)
+            elif op == "set_pin":
+                result = self.op_set_pin(agent, **args)
+            elif op == "bye":
+                result = self.op_bye(agent)
+            elif op in OPS:
+                result = getattr(self, f"op_{op}")(agent, **args)
+            else:
+                return {"id": rid, "ok": False, "error": f"unknown op {op!r}"}
+        except TypeError as err:
+            return {"id": rid, "ok": False, "error": f"bad arguments for {op}: {err}"}
+        except ValueError as err:
+            return {"id": rid, "ok": False, "error": str(err)}
+        return {"id": rid, "ok": True, "result": result}
+
+    def op_hello(self) -> dict:
+        from casino import __version__
+        games = {}
+        for t in self.tables():
+            games[t.plugin.key] = t.plugin.version
+        return {"casino": "Terminal Casino", "version": __version__, "host": self.host,
+                "games": games, "open": not self.closed}
+
+    def _failed(self, ip: str) -> None:
+        with self.lock:
+            rec = self._fails.setdefault(ip, [0, 0.0])
+            rec[0] += 1
+            if rec[0] >= MAX_FAILS:
+                rec[0], rec[1] = 0, time.monotonic() + LOCKOUT_S
+                self.log(f"[yellow]Too many wrong join codes or PINs from {ip}: locked out for "
+                         f"{LOCKOUT_S / 60:.0f} minutes.[/]")
+
+    def op_sign_in(self, ip: str, code: str = "", name: str = "", pin: Optional[str] = None,
+                   new_pin: Optional[str] = None) -> dict:
+        with self.lock:
+            rec = self._fails.get(ip)
+            if rec and rec[1] > time.monotonic():
+                raise ValueError(f"too many wrong tries; wait {int(rec[1] - time.monotonic()) // 60 + 1} minutes")
+        if "".join(str(code).upper().split()).replace("-", "") != self.code:
+            self._failed(ip)
+            raise ValueError("that join code isn't right: it's shown in the host's lobby, like K7P-Q2M")
+        name = " ".join(str(name).split())
+        if not NAME_RE.match(name):
+            raise ValueError("pick a name of 2–24 characters: letters, digits, spaces and . _ ' - "
+                             "(starting with a letter or digit)")
+        with self.cond:
+            if name.lower() == self.host.lower():
+                raise ValueError(f"{name} is the host's profile; sign in as yourself")
+            for a in self.agents.values():
+                if a.name.lower() == name.lower():
+                    if a.kind == "person" and not a.connected:
+                        if not a.profile.check_pin(pin):
+                            self._failed(ip)
+                            raise ValueError("wrong PIN" if pin else f"{a.name} has a PIN; enter it")
+                        a.connected = True              # reconnect: same seat, same id
+                        a.shown.clear()                 # their new client needs the open turn again
+                        self.log(f"[cyan]{esc_markup(a.label)}[/] reconnected.")
+                        self.cond.notify_all()
+                        return self._signed_in(a, back=True)
+                    raise ValueError(f"{a.name} is already playing here; pick another name")
+            try:
+                profile = self.store.load(name)
+            except ValueError:
+                raise ValueError(f"the saved profile for {name} can't be read; pick another name")
+            new = profile is None
+            if profile is not None and profile.is_agent:
+                raise ValueError(f"{profile.name} is an AI player's profile; pick another name")
+            if profile is not None and not profile.check_pin(pin):
+                self._failed(ip)
+                raise ValueError("wrong PIN" if pin else f"{profile.name} has a PIN; enter it")
+            if new:
+                buy_in = float(self.settings.get("init_balance", 500))
+                profile = Profile(name=name, balance=buy_in, bought_in=buy_in, intro_seen=True)
+            if new_pin is not None:
+                profile.set_pin(new_pin)
+            profile.sessions += 1
+            agent = Agent(profile, new, kind="person")
+            self.agents[agent.id] = agent
+            self._fails.pop(ip, None)
+            self._save(agent)
+        self.log(f"[cyan]{esc_markup(agent.label)}[/] {'joined the casino' if new else 'is back'} "
+                 f"with {money(profile.balance)}.")
+        self.wake()
+        return self._signed_in(agent, back=False)
+
+    def _signed_in(self, agent: Agent, back: bool) -> dict:
+        return {"player": agent.id, "name": agent.name, "label": agent.label, "balance": agent.profile.balance,
+                "new": agent.new, "has_pin": bool(agent.profile.pin), "host": self.host, "resumed": back,
+                "status": agent.status, "table": self.table_name(agent.table_id) if agent.table_id else None}
+
+    def op_bye(self, agent: Agent) -> dict:
+        '''A friend closes their client: stand up (after the round, if seated) and sign out.'''
+        with self.cond:
+            seated = agent.status == "seated" and self.remote is not None
+            if seated:
+                agent.leaving = True
+                self.remote.remove_player(agent.id)
+            self._save(agent)
+            if not seated:
+                self.agents.pop(agent.id, None)
+            else:
+                agent.connected = False          # stands up at the round boundary; detach/on_seat tidy up
+            self.cond.notify_all()
+        self.log(f"[cyan]{esc_markup(agent.label)}[/] cashed out with {money(agent.profile.balance)}.")
+        return {"status": "bye", "balance": agent.profile.balance}
+
+    def op_set_pin(self, agent: Agent, pin: Optional[str] = None) -> dict:
+        agent.profile.set_pin(pin or None)
+        self._save(agent)
+        return {"has_pin": bool(agent.profile.pin)}
+
     def stop(self) -> None:
+        self.stop_guests()
         with self.cond:
             self.closed = True
             self.cond.notify_all()
@@ -168,6 +445,7 @@ class TableServer:
             if table.seats_for_ai <= 0 or not table.plugin.accepts_remote:
                 return None
             self.remote = RemoteTable(turn_seconds=table.turn_seconds, backend=self)
+            self.remote.people_seconds = float(self.settings.get("people_turn_seconds") or PEOPLE_SECONDS)
             self._seated_at = time.time()
             for a in self.agents.values():
                 if a.table_id == table.id and a.status == "approved":
@@ -186,6 +464,7 @@ class TableServer:
                     if a.leaving:
                         a.table_id, a.leaving = None, False
                     a.rp = None
+                    a.latest_view = None
                     a.events.append(f"{self.host} left the table. You'll be dealt in when they sit down again.")
                     self._save(a)
             self.remote, self.host_table = None, None
@@ -195,7 +474,7 @@ class TableServer:
         seated = sum(1 for a in self.agents.values() if a.status == "seated" and a.table_id == agent.table_id)
         if self.host_table is None or seated >= self.host_table.seats_for_ai:
             return
-        agent.rp = RemotePlayer(agent.id, agent.name, agent.profile.balance)
+        agent.rp = RemotePlayer(agent.id, agent.name, agent.profile.balance, kind=agent.kind)
         agent.status = "seated"
         self.remote.add_player(agent.rp)
         agent.events.append(f"Seated at {self.host_table.label}. You're dealt in from the next round.")
@@ -217,8 +496,10 @@ class TableServer:
                 a.status, a.rp = "lobby", None
                 a.table_id, a.leaving = None, False
                 a.events.append("You left the table.")
-                self.log(f"[magenta]{a.label}[/] left the table.")
+                self.log(f"[{'magenta' if a.kind == 'ai' else 'cyan'}]{esc_markup(a.label)}[/] left the table.")
                 self._save(a)
+                if a.kind == "person" and not a.connected:
+                    self.agents.pop(a.id, None)      # signed out (bye) or gone: free the name
             elif kind == "leaving":
                 a.events.append("You'll leave once your bets still working are settled.")
             self.cond.notify_all()
@@ -266,8 +547,9 @@ class TableServer:
         AI players aren't sent these (they cost tokens and change nothing they can do).'''
         with self.cond:
             a = self._agent(player)
-            if a is not None:
+            if a is not None and a.kind == "person":
                 a.latest_view = view
+                a.view_seq += 1
                 self.cond.notify_all()
 
     def on_award(self, player, ids: list) -> None:
@@ -359,7 +641,8 @@ class TableServer:
                     continue
                 taken = sum(1 for a in self.agents.values()
                             if a.table_id == t.id and a.status in ("pending", "approved", "seated") and a is not agent)
-                out.append({"id": t.id, "game": t.plugin.name, "name": t.name, "label": t.label,
+                out.append({"id": t.id, "game": t.plugin.name, "game_key": t.plugin.key,
+                            "game_version": t.plugin.version, "name": t.name, "label": t.label,
                             "limits": bet_range(t, money),
                             "min_bet": t.min_bet, "max_bet": t.max_bet, "rules": rules_summary(t),
                             "mode": t.plugin.multiplayer.get("mode"), "seats": seats,
@@ -375,7 +658,7 @@ class TableServer:
                 raise ValueError("you're seated at another table; leave() first")
             table = next((t for t in self.tables() if t.id == table_id), None)
             if table is None or table.seats_for_ai <= 0:
-                raise ValueError(f"no table {table_id!r} takes AI players; see list_tables()")
+                raise ValueError(f"no table {table_id!r} takes remote players; see list_tables()")
             taken = sum(1 for a in self.agents.values()
                         if a.table_id == table_id and a.status in ("pending", "approved", "seated") and a is not agent)
             if taken >= table.seats_for_ai:
@@ -395,27 +678,38 @@ class TableServer:
         return {"status": agent.status, "table": table.label,
                 "note": "The host approves every join. Call wait_for_turn() to hear back."}
 
-    def op_wait_for_turn(self, agent: Agent, timeout: float = WAIT_MAX) -> dict:
+    def op_wait_for_turn(self, agent: Agent, timeout: float = WAIT_MAX, seen: Optional[int] = None) -> dict:
+        '''`seen` (people's clients): the last view_seq they drew. A newer remote.update view returns at once
+        as "watching", so their screen follows the table between turns.'''
         deadline = time.monotonic() + max(0.0, min(float(timeout), WAIT_MAX))
         with self.cond:
             self._waiting += 1
             try:
-                return self._wait(agent, deadline)
+                return self._wait(agent, deadline, seen)
             finally:
                 self._waiting -= 1
 
-    def _wait(self, agent: Agent, deadline: float) -> dict:
+    def _wait(self, agent: Agent, deadline: float, seen: Optional[int] = None) -> dict:
         while True:
             reply = self._turn(agent)
             if reply is not None:
+                if agent.kind == "person":
+                    reply["seq"] = agent.view_seq
                 return reply
+            if (seen is not None and agent.kind == "person" and agent.view_seq > seen
+                    and agent.latest_view is not None and agent.status == "seated"):
+                return {"status": "watching", "view": self._view(agent, agent.latest_view), "seq": agent.view_seq,
+                        "since": self._since(agent)}
             left = deadline - time.monotonic()
             if left <= 0:
                 where = {"lobby": "in the lobby (call join(table_id) to sit down)",
                          "pending": "waiting for the host to approve your join",
                          "approved": f"waiting for {self.host} to sit down at {self.table_name(agent.table_id)}",
                          "seated": f"seated at {self.table_name(agent.table_id)}; not your turn yet"}[agent.status]
-                return {"status": "waiting", "where": where, "since": self._since(agent)}
+                out = {"status": "waiting", "where": where, "since": self._since(agent)}
+                if agent.kind == "person":
+                    out["seq"] = agent.view_seq
+                return out
             self.cond.wait(min(left, 1.0))
 
     def _turn(self, agent: Agent) -> Optional[dict]:
@@ -430,11 +724,19 @@ class TableServer:
         if agent.status != "seated" or self.remote is None:
             return None
         ticket = self.remote.ticket_for(agent.id)
+        if ticket is not None and agent.kind == "person" and id(ticket) in agent.shown:
+            ticket = None                                # a person's client keeps it; don't resend
         if ticket is not None:
+            if agent.kind == "person":
+                agent.shown.add(id(ticket))
             return {"status": "your_turn", "view": self._view(agent, ticket.view), "options": ticket.options,
                     "seconds_left": round(ticket.seconds_left, 1), "since": self._since(agent)}
         window = self.remote.window
+        if window is not None and agent.kind == "person" and id(window) in agent.shown:
+            window = None
         if window is not None and agent.id in window.bets and not window.ready(agent.id):
+            if agent.kind == "person":
+                agent.shown.add(id(window))
             return {"status": "betting_open", "view": self._view(agent, window.view),
                     "your_bets": window.bets.get(agent.id, []),
                     "seconds_left": round(window.seconds_left, 1), "since": self._since(agent)}

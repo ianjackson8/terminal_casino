@@ -172,6 +172,7 @@ class RemoteTable:
 
     def __init__(self, turn_seconds: float = 60, backend=None):
         self.turn_seconds = float(turn_seconds)
+        self.people_seconds = float(turn_seconds)   # the clock for people (kind "person"); the casino sets it
         self.backend = backend                       # gets on_ask / on_window / on_event / on_settle / on_seat
         self._lock = threading.RLock()
         self._players: List[RemotePlayer] = []
@@ -228,7 +229,8 @@ class RemoteTable:
         _check_view(view)
         if check_answer(default, options):
             raise ValueError(f"default {default!r} isn't one of the options")
-        ticket = Ticket(self, player, view, options, default, self.turn_seconds)
+        seconds = max(self.turn_seconds, self.people_seconds) if player.kind == "person" else self.turn_seconds
+        ticket = Ticket(self, player, view, options, default, seconds)
         with self._lock:
             self._tickets[player_id] = ticket
         self._notify("on_ask", player, ticket)

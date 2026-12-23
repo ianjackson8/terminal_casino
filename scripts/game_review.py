@@ -105,9 +105,10 @@ class Session:
 
     def __init__(self, target: str, table: dict | None = None, cols: int = 140, rows: int = 40,
                  balance: float = 500.0, player: str = "Alex", python: str = sys.executable,
-                 remote: int = 0, clock: float = 10.0, people: int = 0, views: str | None = None):
+                 remote: int = 0, clock: float = 10.0, people: int = 0, views: str | None = None,
+                 extra: list | None = None):
         if target == "casino":
-            argv = [python, "main.py"]
+            argv = [python, "main.py", *(extra or [])]
         else:
             if remote:      # simulated remote players (GAME_SPEC §3.6), via casino.remote_sim
                 call = ("from casino.remote_sim import run_with_sim; "

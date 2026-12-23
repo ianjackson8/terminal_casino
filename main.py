@@ -219,14 +219,15 @@ def lobby_options(lobby, rebuy: bool, autosave: bool, in_debt: bool = False) -> 
 
 
 def approve_joins(ui, server: TableServer) -> None:
-    '''Ask the host about each AI player waiting to sit down.'''
+    '''Ask the host about each player (AI or a friend) waiting to sit down.'''
     for agent in server.pending():
         who = "a new player" if agent.new else f"back again with {money(agent.profile.balance)}"
-        answer = ui.choose(f"[bold magenta]{esc(agent.label)}[/] — {who} — wants to join you at "
+        colour = "magenta" if agent.kind == "ai" else "cyan"
+        answer = ui.choose(f"[bold {colour}]{esc(agent.label)}[/] — {who} — wants to join you at "
                            f"[bold]{esc(server.table_name(agent.table_id))}[/].",
                            [("y", "y", "Let them sit"), (("n", "esc"), "n", "Not now")])
         server.approve(agent, answer == "y")
-        ui.log(f"[magenta]{esc(agent.label)}[/] " + ("can sit down with you." if answer == "y" else "was turned away."))
+        ui.log(f"[{colour}]{esc(agent.label)}[/] " + ("can sit down with you." if answer == "y" else "was turned away."))
 
 
 def lobby_loop(ui, all_plugins: list, settings: dict, store: ProfileStore, player: Player,
@@ -280,6 +281,10 @@ def lobby_loop(ui, all_plugins: list, settings: dict, store: ProfileStore, playe
                 save_settings(settings)
                 lobby.set_tables(open_tables(load_tables(all_plugins, settings, log=log_to(ui)), settings))
                 ui.log("[green]Settings saved.[/]")
+                if server is not None and (server.guest_addr is None or
+                                           (server.guest_addr[0] != "127.0.0.1") != bool(settings.get("lan_enabled")) or
+                                           server.guest_addr[1] != int(settings.get("lan_port") or 47100)):
+                    announce_guests(ui, server)
         elif action == "save":
             save_player(ui, store, player)
         elif action == "rebuy":
@@ -332,10 +337,26 @@ def start_table_server(ui, store: ProfileStore, settings: dict, player: Player):
 
     def where(agent) -> str:
         table = server.table_name(agent.table_id)
-        return {"pending": "asking to join", "approved": f"waiting at {table}", "seated": f"at {table}"}[agent.status]
+        text = {"pending": "asking to join", "approved": f"waiting at {table}", "seated": f"at {table}"}[agent.status]
+        return text if agent.connected else text + " · offline"
 
     ui.ai_players = lambda: [(a.label, a.profile.balance, where(a)) for a in server.players()]
+    ui.guest_line = server.guest_line
+    announce_guests(ui, server)
     return server
+
+
+def announce_guests(ui, server: TableServer) -> None:
+    '''(Re)start the listener for friends (--join) and say where it is.'''
+    addr = server.start_guests()
+    if addr is None:
+        return
+    if addr[0] == "127.0.0.1":
+        ui.log(f"[grey62]Friends can join from another terminal on this computer: "
+               f"python main.py --join · code {esc(server.guest_line().split('code ')[1])}. "
+               "Turn on 'Friends on network' in Settings (G) for other computers.[/]")
+    else:
+        ui.log(f"[cyan]Friends can join:[/] python main.py --join {esc(server.guest_line().replace(' · code ', ' '))}")
 
 
 def log_to(ui):
@@ -347,6 +368,10 @@ def main() -> None:
     if any(arg in ("--version", "-V") for arg in sys.argv[1:]):
         print(f"Terminal Casino {__version__}")
         return
+    if "--join" in sys.argv[1:]:
+        from casino import guest            # a friend's terminal: play at someone else's casino
+        args = sys.argv[sys.argv.index("--join") + 1:]
+        sys.exit(guest.main(args))
     settings = load_settings()
     store = ProfileStore(PROFILES_DIR)
     ui = make_ui()

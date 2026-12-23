@@ -204,6 +204,7 @@ class BaseUI:
         self.splash_info = ""
         self.regulars = []       # recent profiles, shown on the welcome screen
         self.ai_players = None   # () -> [(label, balance, where)] for the Players panel
+        self.guest_line = None   # () -> "192.168.1.20 · code K7P-Q2M" or None: where friends join
         self.autosave = True
 
     def start(self) -> None:
@@ -668,15 +669,21 @@ class RichUI(BaseUI):
             for game, count in p.games_played.items():
                 parts.append(Text.assemble(("· ", "grey50"), (game, "bold"), (f"  ×{count}", "grey62")))
         ai = self.ai_players() if self.ai_players else []
-        if ai:
+        join = self.guest_line() if self.guest_line else None
+        if ai or join:
             parts.append(Text(""))
             parts.append(Text("Players", "bold gold1"))
+            if join:
+                row = Text.assemble(("Join ", "grey62"), (join, "bold cyan"))
+                row.no_wrap, row.overflow = True, "ellipsis"
+                parts.append(row)
             for label, balance, where in ai:
-                row = Text.assemble((label, "bold magenta"), (f"  {money(balance)}", "green"), (f"  {where}", "grey62"))
+                colour = "bold magenta" if label.endswith("(AI)") else "bold cyan"
+                row = Text.assemble((label, colour), (f"  {money(balance)}", "green"), (f"  {where}", "grey62"))
                 row.no_wrap, row.overflow = True, "ellipsis"
                 parts.append(row)
         n_lines = (4 + extra + (2 if len(p.history) > 1 else 0) + (1 + len(p.games_played) if p.games_played else 0)
-                   + (2 + len(ai) if ai else 0))
+                   + (2 + len(ai) + (1 if join else 0) if (ai or join) else 0))
 
         layout = Layout()
         layout.split_column(

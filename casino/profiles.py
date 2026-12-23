@@ -8,6 +8,8 @@ Author: Ian Jackson
 from __future__ import annotations
 
 import hashlib
+import secrets
+import hmac
 import json
 import os
 import re
@@ -63,8 +65,25 @@ class Profile:
     buzz: int = 0                       # how drunk right now; wears off a step per round
     intro_seen: bool = False            # has seen the first-time welcome
     kind: str = "human"                 # "agent": an AI player who joins through the MCP server
+    pin: Optional[str] = None           # optional 4-digit PIN for joining over the network: "salt$sha256"
     games: Dict[str, GameStats] = field(default_factory=dict)
     history: List[dict] = field(default_factory=list)   # {"t", "game", "delta", "balance"}
+
+    def set_pin(self, pin: Optional[str]) -> None:
+        '''Set (or clear, with None/"") the PIN a friend types to use this profile over the network.'''
+        if not pin:
+            self.pin = None
+            return
+        if not (isinstance(pin, str) and len(pin) == 4 and pin.isdigit()):
+            raise ValueError("a PIN is 4 digits")
+        salt = secrets.token_hex(8)
+        self.pin = f"{salt}${hashlib.sha256((salt + pin).encode()).hexdigest()}"
+
+    def check_pin(self, pin: Optional[str]) -> bool:
+        if not self.pin:
+            return True
+        salt, _, digest = self.pin.partition("$")
+        return bool(pin) and hmac.compare_digest(hashlib.sha256((salt + str(pin)).encode()).hexdigest(), digest)
 
     @property
     def is_agent(self) -> bool:

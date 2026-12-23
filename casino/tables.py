@@ -39,6 +39,7 @@ class Table:
     is_default: bool = False
     remote_seats: Optional[int] = None  # None: the game's max_remote (GAME_SPEC §6)
     turn_seconds: float = 60.0
+    options: Dict[str, object] = field(default_factory=dict)  # the game's options (GAME_SPEC §3.7), casino-wide
 
     @property
     def seats_for_ai(self) -> int:
@@ -65,8 +66,11 @@ class Table:
 
     def to_run_arg(self) -> dict:
         '''The `table` argument handed to the game's run().'''
-        return {"id": self.id, "name": self.name, "min_bet": self.min_bet,
-                "max_bet": self.max_bet, "rules": dict(self.rules)}
+        arg = {"id": self.id, "name": self.name, "min_bet": self.min_bet,
+               "max_bet": self.max_bet, "rules": dict(self.rules)}
+        if getattr(self.plugin, "options", None):
+            arg["options"] = dict(self.options)
+        return arg
 
     def to_config(self) -> dict:
         cfg = {"id": self.id, "game": self.plugin.key, "name": self.name, "min_bet": self.min_bet,
@@ -103,13 +107,13 @@ def check_rule_value(spec: dict, value) -> Optional[str]:
     return None
 
 
-def check_rule_schema(schema) -> List[str]:
-    '''Problems with a game's PLUGIN_META["rules"] declaration.'''
+def check_rule_schema(schema, what: str = "rule") -> List[str]:
+    '''Problems with a game's PLUGIN_META["rules"] (or "options": same schema) declaration.'''
     if not isinstance(schema, dict):
-        return [f"must be a dict of rule name → spec, not {type(schema).__name__}"]
+        return [f"must be a dict of {what} name → spec, not {type(schema).__name__}"]
     problems = []
     for name, spec in schema.items():
-        where = f"rule '{name}'"
+        where = f"{what} '{name}'"
         if not isinstance(name, str) or not ID_RE.match(name):
             problems.append(f"{where}: names must be lowercase snake_case")
         if not isinstance(spec, dict):
@@ -122,7 +126,7 @@ def check_rule_schema(schema) -> List[str]:
         if not isinstance(spec.get("label"), str) or not spec["label"].strip():
             problems.append(f"{where}: needs a 'label'")
         if kind == "choice" and (not isinstance(spec.get("choices"), list) or not spec["choices"]):
-            problems.append(f"{where}: a choice rule needs a non-empty 'choices' list")
+            problems.append(f"{where}: a choice {what} needs a non-empty 'choices' list")
             continue
         for bound in ("min", "max"):
             if bound in spec and not _is_number(spec[bound]):
@@ -147,6 +151,24 @@ def format_rule(spec: dict, value) -> str:
     if spec.get("type") == "choice" and isinstance(value, str) and value.islower() and "_" in value:
         value = value.replace("_", " ").title()       # a code-style value: "bonus_poker" reads as "Bonus Poker"
     return f"{label} {value}"
+
+
+def game_options(plugin, settings: dict, log: Callable[[str, str], None] = None) -> dict:
+    '''A game's full option set (GAME_SPEC §3.7): its defaults, with valid values from
+    settings["game_options"][key] on top. Invalid or unknown saved values are skipped and logged.'''
+    schema = getattr(plugin, "options", None) or {}
+    values = default_rules(schema)
+    saved = (settings.get("game_options") or {}).get(plugin.key) or {}
+    if not isinstance(saved, dict):
+        return values
+    for name, value in saved.items():
+        why = "isn't an option of this version" if name not in schema else check_rule_value(schema[name], value)
+        if why:
+            if log:
+                log("warn", f"{plugin.name} option '{name}' {why}; ignored")
+            continue
+        values[name] = value
+    return values
 
 
 def rules_summary(table: Table) -> str:
@@ -223,6 +245,7 @@ def build_tables(plugins: list, settings: dict, log: Callable[[str, str], None] 
     seen: set = set(by_key)        # default table ids are the plugin keys
     for plugin in plugins:
         schema = getattr(plugin, "rules", {}) or {}
+        options = game_options(plugin, settings, log)
         cfgs = configured.get(plugin.key, [])
         valid = []
         for cfg in cfgs:
@@ -239,10 +262,12 @@ def build_tables(plugins: list, settings: dict, log: Callable[[str, str], None] 
                                max_bet=None if cfg.get("max_bet") is None else float(cfg["max_bet"]),
                                rules={**default_rules(schema), **overrides}, overrides=overrides,
                                remote_seats=cfg.get("remote_seats"),
-                               turn_seconds=float(cfg.get("turn_seconds", TURN_SECONDS[2]))))
+                               turn_seconds=float(cfg.get("turn_seconds", TURN_SECONDS[2])),
+                               options=dict(options)))
         if not valid:
             valid = [Table(id=plugin.key, plugin=plugin, name=plugin.name, min_bet=plugin.min_bet,
-                           max_bet=None, rules=default_rules(schema), is_default=True)]
+                           max_bet=None, rules=default_rules(schema), is_default=True,
+                           options=dict(options))]
         tables.extend(valid)
     return tables
 

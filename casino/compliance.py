@@ -36,7 +36,7 @@ KEY_RE = re.compile(r"^[a-z][a-z0-9_]*$")
 SEMVER_RE = re.compile(r"^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$")
 VERSION_TAG_RE = re.compile(r"^v\d+\.\d+\.\d+")
 
-META_FIELDS = {"name", "description", "min_bet", "version", "author", "api", "rules", "multiplayer"}
+META_FIELDS = {"name", "description", "min_bet", "version", "author", "api", "rules", "multiplayer", "options"}
 HEAVY_MODULES = {"torch", "tensorflow", "jax", "numpy", "pandas", "scipy", "sklearn", "matplotlib",
                  "cv2", "pygame", "transformers"}
 GENERIC_MODULES = {"tui", "ui", "utils", "util", "helpers", "config", "settings", "strategy", "game",
@@ -356,6 +356,7 @@ def _check_run(r: Report) -> None:
     takes_table = accepts_table(run)
     r.add(OK, "§3.2", "run()", "accepts (player_name, balance" + (", table=…)" if takes_table else ")"))
     _check_multiplayer(r, run)
+    _check_options(r, takes_table)
 
     schema = r.meta.get("rules")
     if schema is None:
@@ -371,6 +372,75 @@ def _check_run(r: Report) -> None:
         r.add(ERROR, "§3.5", "Rules", "PLUGIN_META declares rules, but run() has no `table` parameter to receive them")
     elif not problems:
         r.add(OK, "§3.5", "Rules", f"{len(schema)} table rule(s): {', '.join(schema)}")
+
+
+PREVIEW_SLOW_S = 0.25      # preview_option is called as the Settings cursor moves
+
+
+def _check_options(r: Report, takes_table: bool) -> None:
+    '''PLUGIN_META["options"] and the optional preview_option() (GAME_SPEC §3.7).'''
+    schema = r.meta.get("options")
+    preview = getattr(r.module, "preview_option", None)
+    if schema is None:
+        if preview is not None:
+            r.add(WARN, "§3.7", "Options", "plugin.py defines preview_option() but PLUGIN_META declares no options")
+        return
+    problems = check_rule_schema(schema, what="option")
+    for p in problems:
+        r.add(ERROR, "§3.7", "Options", p)
+    if not takes_table:
+        r.add(ERROR, "§3.7", "Options", "PLUGIN_META declares options, but run() has no `table` parameter to receive them")
+        return
+    if problems:
+        return
+    r.add(OK, "§3.7", "Options", f"{len(schema)} game option(s): {', '.join(schema)}")
+    if preview is None:
+        return
+    if not callable(preview):
+        r.add(ERROR, "§3.7", "Preview", "preview_option must be a function (name, value, width)")
+        return
+    for problem in check_previews(preview, schema):
+        r.add(ERROR, "§3.7", "Preview", problem)
+        return
+    r.add(OK, "§3.7", "Preview", "preview_option renders every value quietly and quickly")
+
+
+def preview_values(spec: dict) -> list:
+    if spec["type"] == "choice":
+        return list(spec["choices"])
+    if spec["type"] == "bool":
+        return [False, True]
+    return [spec["default"]]
+
+
+def check_previews(preview, schema: dict, width: int = 60) -> List[str]:
+    '''Call preview_option for every value of every option, the way the Settings page does.'''
+    from rich.console import Console
+    problems = []
+    for name, spec in schema.items():
+        for value in preview_values(spec):
+            out = io.StringIO()
+            start = time.perf_counter()
+            try:
+                with redirect_stdout(out):
+                    renderable = preview(name, value, width)
+            except Exception as exc:        # noqa: BLE001 - report anything the game raises
+                problems.append(f"preview_option({name!r}, {value!r}) raised {type(exc).__name__}: {exc}")
+                continue
+            elapsed = time.perf_counter() - start
+            if out.getvalue():
+                problems.append(f"preview_option({name!r}, {value!r}) printed to stdout")
+            if renderable is None:
+                continue                    # None: no preview for this option
+            console = Console(file=io.StringIO(), width=width, color_system=None, legacy_windows=False)
+            try:
+                console.print(renderable)
+            except Exception as exc:        # noqa: BLE001
+                problems.append(f"preview_option({name!r}, {value!r}) returned something rich can't print: {exc}")
+                continue
+            if elapsed > PREVIEW_SLOW_S:
+                problems.append(f"preview_option({name!r}, {value!r}) took {elapsed:.2f}s (keep it under {PREVIEW_SLOW_S}s)")
+    return problems
 
 
 def _check_git(r: Report) -> None:

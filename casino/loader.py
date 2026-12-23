@@ -30,6 +30,8 @@ class Plugin:
     multiplayer: Optional[dict] = None              # PLUGIN_META["multiplayer"] (GAME_SPEC §3.6)
     accepts_remote: bool = False                    # run() takes a `remote` argument
     remote_capacity: Optional[Callable] = None      # optional remote_capacity(table) -> int (GAME_SPEC §3.6)
+    options: dict = field(default_factory=dict)     # PLUGIN_META["options"]: the game's own options (§3.7)
+    preview: Optional[Callable] = None              # optional preview_option(name, value, width) (§3.7)
 
 
 @dataclass
@@ -86,5 +88,7 @@ def discover_plugins(plugins_dir: Path, log: LogFn = _default_log, blocked: List
             multiplayer=meta.get("multiplayer"),
             accepts_remote=accepts_remote(report.module.run),
             remote_capacity=getattr(report.module, "remote_capacity", None),
+            options=meta.get("options") or {},
+            preview=getattr(report.module, "preview_option", None),
         ))
     return found

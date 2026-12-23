@@ -92,6 +92,20 @@ class _Sized:
         yield self.build(options.max_width, options.height or console.height)
 
 
+def _choice_text(value) -> str:
+    '''A choice value for display: "bonus_poker" reads as "Bonus Poker", "english" as "English".'''
+    if isinstance(value, str) and value.islower() and " " not in value:
+        return value.replace("_", " ").title()
+    return str(value)
+
+
+def _height(renderable, width: int) -> int:
+    '''How many terminal rows a renderable takes at this width.'''
+    from rich.console import Console
+    console = Console(width=width, file=__import__("io").StringIO(), color_system=None, legacy_windows=False)
+    return len(console.render_lines(renderable, console.options.update(width=width), pad=False))
+
+
 def _tabs(names: Sequence[str], current: int) -> Text:
     line = Text()
     for i, name in enumerate(names):
@@ -517,7 +531,7 @@ def settings_page(ui, settings: dict, all_plugins: list, store, current: Optiona
     Edit a copy of the settings. Returns True (and updates `settings` in place) when saved.
     Profile deletions happen immediately (after a confirm), since they aren't settings.
     '''
-    from casino.tables import bet_range, build_tables, rules_summary
+    from casino.tables import bet_range, build_tables, check_rule_value, rules_summary
     if not ui.interactive:
         ui.error("The settings page needs an interactive terminal — edit game_settings.json instead.")
         return False
@@ -539,6 +553,7 @@ def settings_page(ui, settings: dict, all_plugins: list, store, current: Optiona
             by_game.setdefault(t.plugin.key, []).append(t)
         for plugin in all_plugins:
             items.append(("game", plugin))
+            items += [("option", (plugin, name)) for name in (plugin.options or {})]
             items += [("table", t) for t in by_game.get(plugin.key, [])]
         items += [("profile", p) for p in profiles]
         return items
@@ -548,7 +563,7 @@ def settings_page(ui, settings: dict, all_plugins: list, store, current: Optiona
         lines = []      # (item index or None, section header)
         section = None
         for idx, (kind, _) in enumerate(items):
-            new = {"field": "GENERAL", "game": "TABLES", "table": "TABLES", "profile": "PROFILES"}[kind]
+            new = {"field": "GENERAL", "game": "TABLES", "option": "TABLES", "table": "TABLES", "profile": "PROFILES"}[kind]
             if new != section:
                 if section is not None:
                     lines.append((None, ""))
@@ -558,7 +573,11 @@ def settings_page(ui, settings: dict, all_plugins: list, store, current: Optiona
         for empty, title, msg in (("game", "TABLES", "  no games installed in plugins/"), ("profile", "PROFILES", "  none yet")):
             if not any(k == empty for k, _ in items):
                 lines += [(None, ""), (None, title), (None, msg)]
-        room = max(3, height - 2)
+        preview = option_preview(items[cursor], width) if 0 <= cursor < len(items) else None
+        preview_h = _height(preview, width) if preview is not None else 0
+        if preview_h and preview_h > height - 7:
+            preview, preview_h = None, 0          # no room: keep at least a few rows of the list
+        room = max(3, height - 2 - preview_h)
         cur_line = next((i for i, (idx, _) in enumerate(lines) if idx == cursor), 0)
         start = max(0, min(cur_line - room // 2, len(lines) - room))
         window = lines[start:start + room]
@@ -581,6 +600,20 @@ def settings_page(ui, settings: dict, all_plugins: list, store, current: Optiona
             style = "on grey23" if selected else ""
             if kind == "field":
                 t.add_row(pointer, item["label"], _fmt(item["kind"], work.get(item["key"], item.get("default"))), item["desc"], style=style)
+            elif kind == "option":
+                plugin, name = item
+                spec = plugin.options[name]
+                value = option_value(plugin, name)
+                text = _fmt("bool", value) if spec["type"] == "bool" else Text(_choice_text(value), "bold")
+                if name not in (work.get("game_options") or {}).get(plugin.key, {}):
+                    text.append("  default", "grey50")
+                desc = spec.get("description", "")
+                if spec["type"] == "choice":
+                    desc = (desc + " · " if desc else "") + " / ".join(_choice_text(c) for c in spec["choices"])
+                if selected:
+                    desc = ("← → change · R default · " if spec["type"] != "int" and spec["type"] != "float"
+                            else "↵ change · R default · ") + desc
+                t.add_row(pointer, Text("  ⚙ " + spec["label"], "grey85"), text, desc, style=style)
             elif kind == "game":
                 name = Text(item.name, "bold white")
                 name.append(f" v{item.version}", "grey50")
@@ -604,12 +637,50 @@ def settings_page(ui, settings: dict, all_plugins: list, store, current: Optiona
                           f"{item.games_played} games · net {signed_money(item.net)} · {hint}", style=style)
         if start + room < len(lines):
             t.add_row("", Text("▼ more", "grey50"), "", "")
-        return t
+        if preview is None:
+            return t
+        return Group(t, preview)
+
+    def option_value(plugin, name):
+        spec = plugin.options[name]
+        saved = (work.get("game_options") or {}).get(plugin.key, {})
+        value = saved.get(name, spec["default"])
+        return value if check_rule_value(spec, value) is None else spec["default"]
+
+    def option_preview(row, width):
+        '''The game's preview_option() for the selected option row, in a panel; None if there isn't one.'''
+        kind, item = row
+        if kind != "option" or not callable(getattr(item[0], "preview", None)):
+            return None
+        plugin, name = item
+        inner = max(20, width - 4)
+        try:
+            body = plugin.preview(name, option_value(plugin, name), inner)
+        except Exception as exc:          # noqa: BLE001 - a broken preview mustn't take the page down
+            body = Text(f"No preview: {type(exc).__name__}: {exc}", "grey50 italic")
+        if body is None:
+            return None
+        return Panel(body, title=f"Preview  ·  {esc(plugin.options[name]['label'])}", title_align="left",
+                     border_style="grey50", box=box.ROUNDED, width=width)
+
+    def set_option(plugin, name, value):
+        spec = plugin.options[name]
+        saved = work.setdefault("game_options", {}).setdefault(plugin.key, {})
+        if value == spec["default"]:
+            saved.pop(name, None)
+        else:
+            saved[name] = value
+        if not saved:
+            work["game_options"].pop(plugin.key, None)
+        if not work["game_options"]:
+            work.pop("game_options", None)
 
     options = [
         (("up", "k"), "up", ""),
         (("down", "j"), "down", "Move"),
         (("enter", " "), "edit", "Change"),
+        (("left", "h"), "left", None), (("right", "l"), "right", None),            # step a game option
+        ("r", "reset", None),
         ("a", "add", None), ("e", "edit_table", None), ("d", "duplicate", None),   # shown in the row hints
         ("x", "delete", "Delete"),
         ("s", "save", "Save"),
@@ -697,6 +768,29 @@ def settings_page(ui, settings: dict, all_plugins: list, store, current: Optiona
                         break
                     except ValueError as e:
                         ui.error(str(e))
+            elif action in ("edit", "left", "right") and kind == "option":
+                plugin, name = item
+                spec = plugin.options[name]
+                current_value = option_value(plugin, name)
+                step = -1 if action == "left" else 1
+                if spec["type"] == "bool":
+                    set_option(plugin, name, not current_value)
+                elif spec["type"] == "choice":
+                    choices = spec["choices"]
+                    at = choices.index(current_value) if current_value in choices else -step
+                    set_option(plugin, name, choices[(at + step) % len(choices)])
+                elif action == "edit":
+                    while True:
+                        value = _ask_number(ui, f"[bold]{esc(spec['label'])}[/]", current_value, kind=spec["type"])
+                        why = check_rule_value(spec, value)
+                        if not why:
+                            break
+                        ui.error(f"{spec['label']} {why}.")
+                    set_option(plugin, name, value)
+            elif action == "reset" and kind == "option":
+                set_option(item[0], item[1], item[0].options[item[1]]["default"])
+            elif action in ("left", "right", "reset"):
+                continue
             elif action == "edit" and kind == "table":
                 open_count = sum(1 for t in tables() if t.id not in disabled)
                 if item.id not in disabled and open_count == 1:

@@ -1,6 +1,6 @@
 # Terminal Casino — Game Plugin Spec
 
-**Status:** v1.1 · 2026-12-22, shipped in Terminal Casino 1.2.0 (v1.0 frozen 2026-11-19; v1.1 adds §3.6, Remote players, which is optional)
+**Status:** v1.2 · 2026-12-23, ships in Terminal Casino 1.3.0 (v1.0 frozen 2026-11-19; v1.1 added §3.6, Remote players; v1.2 adds §3.7, Game options. Both are optional)
 **Applies to:** every game installed under `plugins/`
 
 This document defines what a game must do to plug into Terminal Casino, and how it should look and feel once it's in. Sections marked **MUST** are enforced by the casino or will break things if ignored. **SHOULD** items are house style.
@@ -115,6 +115,7 @@ A module-level dict:
 | `author` | `str` | no | Credit line. |
 | `rules` | `dict` | no | The table rules the game accepts, so the casino can run it at several tables (see §3.5). Requires `run()` to take `table`. |
 | `multiplayer` | `dict` | no | *(v1.1)* Remote players the game can seat: `{"mode": "seats" \| "shared", "max_remote": int}` (see §3.6). Requires `run()` to take `remote`. |
+| `options` | `dict` | no | *(v1.2)* The game's own display and comfort options, set on the casino's Settings page (see §3.7). Requires `run()` to take `table`. |
 
 The loader falls back to the directory name for `name`, `""` for `description`, and `0.0` for `min_bet`. Don't rely on those fallbacks.
 
@@ -310,6 +311,40 @@ remote.settle(player.id, net, note)   # net: +40.0, -25.0 or 0.0 for this round,
 
 ---
 
+### 3.7 Game options *(v1.2, optional)*
+
+Tables set the stakes and the rules. **Options** are the player's preferences for how the game looks and feels, such as the characters on mahjong tiles, animations or a colour scheme. They are set once on the casino's Settings page (G in the lobby, listed under the game with a ⚙) and apply at every table of that game.
+
+**Declaring them:** `PLUGIN_META["options"]` uses the same spec as `rules` (§3.5): `type`, `label`, `default`, `choices`, `min`, `max`, `description`.
+
+```python
+PLUGIN_META = {
+    ...,
+    "options": {
+        "tile_script": {"type": "choice", "label": "Tile script", "default": "english",
+                        "choices": ["english", "simplified", "traditional", "cantonese"],
+                        "description": "Characters on the tiles"},
+        "animate": {"type": "bool", "label": "Animations", "default": True},
+    },
+}
+```
+
+**Receiving them:** the casino adds `"options"` to the `table` argument, holding **every** declared option with defaults filled in, already validated. Games that declare no options get no `"options"` key, so their `table` argument is unchanged.
+
+```python
+{"id": "mahjong", "name": "American", "min_bet": 1.0, "max_bet": None, "rules": {...},
+ "options": {"tile_script": "cantonese", "animate": True}}
+```
+
+**Previewing them (optional):** a module-level `preview_option(name, value, width)` in `plugin.py` returns a `rich` renderable (or `None` for no preview). The Settings page shows it under the list while that option is selected, and calls it again whenever the value changes.
+
+- **MUST NOT:** let an option change the odds, the money, the rules, or what any other player sees or is told. Anything that does is a table rule.
+- **MUST:** apply every value in `options`. When `table` or `"options"` is missing (an older casino, or the game run on its own), use the game's own defaults.
+- **MUST NOT:** keep a second copy of an option in the game's own files, or offer a key at the table that changes it. The Settings page is the one place to change it.
+- **MUST** (if `preview_option` is defined): be quick (well under 0.25 s), print nothing, have no side effects, fit within `width`, and import what it needs lazily (§4.4).
+- Options are stored in the casino's `game_settings.json` under `game_options` (§6). A saved value that's no longer valid, for example after the game drops a choice, is ignored with a warning and the default is used.
+- Adding an option, or a choice to one, is a MINOR version bump. Removing or renaming one is MINOR too: old saved values fall back to the default.
+
 ## 4. Runtime environment
 
 ### 4.1 Terminal handover
@@ -475,6 +510,7 @@ The casino's `game_settings.json` holds the casino's settings and its **tables**
 | `enabled_plugins` | Optional game order in the lobby. Games not listed follow in folder order. |
 | `tables` | Tables per game. `id` is lowercase `snake_case` and unique; `game` is the plugin key; `max_bet` may be `null`; `rules` only lists rules that differ from the game's defaults. A game with no entries here gets its default table. |
 | `disabled_tables` | Table ids hidden from the lobby. A game's default table has the plugin key as its id. |
+| `game_options` | *(v1.2)* Each game's options (§3.7) by plugin key, e.g. `{"mahjong": {"tile_script": "cantonese"}}`. Only values that differ from the game's defaults are stored. |
 
 - A table whose `id` is the plugin key is that game's original table. Its stats stay under the plain game name, so adding more tables doesn't split the history.
 - A table that fails validation isn't opened, and the reason is logged in the Casino Floor. Causes include an unknown rule, a bad value, `max_bet < min_bet`, a duplicate id, or a game that can't take tables. The game's other tables still open.
@@ -552,6 +588,7 @@ Run it from the casino root. It prints a report for each game and a verdict: **R
 | `rules` (if declared) is well-formed: types, labels, choices, bounds, valid defaults | error | §3.5 |
 | `rules` declared but `run()` has no `table` parameter | error | §3.5 |
 | `multiplayer` (if declared) has a valid `mode` and a `max_remote` of 1–7, and `run()` has a `remote` parameter | error | §3.6 |
+| `options` (if declared) is a valid schema, like `rules`, and `run()` has a `table` parameter. `preview_option` (if defined) renders every choice and both bool values without raising or printing, in under 0.25 s | error | §3.7 |
 | Each configured table: valid id (unique), name, `min_bet`, `max_bet >= min_bet`, only declared rules with valid values, game accepts tables *(checked at startup, on save, and by the dev check; a bad table is skipped, not the whole game)* | error | §6 |
 | `plugin.py` imports without raising, exiting, printing or calling `input()` | error | §4.4 |
 | No heavy modules (PyTorch, NumPy, Matplotlib, pandas…) imported at module level | error | §4.4 |
@@ -580,6 +617,7 @@ The automated check can't play the game. Before enabling a game, also confirm:
 - [ ] All file reads and writes are relative to the plugin dir; nothing new appears in the casino root.
 - [ ] *(Multiplayer games)* `python -m casino.remote_sim <game>` plays 50 rounds cleanly with 1 and with `max_remote` players, including timeouts and players leaving mid-round.
 - [ ] *(Multiplayer games)* Every `view` was read once by hand for hidden information.
+- [ ] *(Games with options)* Each option, changed on the Settings page, shows in the preview and takes effect at the next table visit.
 - [ ] The balance can never go negative, and no money is created for the human player.
 - [ ] Usable at 80×24 and at ≥100 columns with the side panel.
 - [ ] If it supports tables: a bet below `min_bet` or above `max_bet` is refused, and every declared rule visibly changes play.

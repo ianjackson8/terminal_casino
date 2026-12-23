@@ -145,6 +145,16 @@ Every game follows the same house style from the [plugin spec](docs/GAME_SPEC.md
 
 Open **Settings** (`G`) to add, duplicate, edit or close tables. Each game declares the rules it accepts, and the editor offers exactly those: on/off switches, lists to pick from, and numbers with limits. Anything you don't change stays at the game's default. The game then enforces the table's limits and rules. Games can also offer their own options, such as the characters on Mahjong's tiles. These are listed under the game with a ⚙, apply at every table, and show a live preview as you change them.
 
+### Friends at the table
+
+Friends can play at your table from their own computers on your home network, with their own profiles and balances. Turn on **Friends on network** in Settings, and the lobby shows an address and a code. On their computer, in their copy of the casino:
+
+```bash
+python main.py --join 192.168.1.20 K7P-Q2M
+```
+
+They sign in (with an optional PIN, so nobody else can play as them), pick a table, and you approve them. Each game draws their screen itself, showing only what their seat can see: their own hole cards at Hold'em, their own tiles in Mahjong (in their own choice of tile script), and the dealer's hole card face down at Blackjack. Between turns their screen follows the table. They get a 90-second turn clock, a bet builder at the shared tables, and chat. A dropped connection keeps their seat until they're back. With the setting off, `python main.py --join` still works from another terminal on your computer. See [docs/MULTIPLAYER.md §9](docs/MULTIPLAYER.md#9-friends-at-the-table-14).
+
 ### Stats
 
 <picture>
@@ -155,7 +165,7 @@ Open **Settings** (`G`) to add, duplicate, edit or close tables. Each game decla
   <img alt="The Stats Games tab: Blackjack totals with a row for each table, showing played, wins, losses, win rate, net, best, worst and time" src="docs/readme/stats-games.svg" width="100%">
 </picture>
 
-Five tabs: **Overview** (lifetime and this visit, plus a balance chart), **Games** (per table, totalled per game), **History** (every result, newest first), **Trophies** (18 achievements, a few of them secret) and **Leaders** (every saved player, ranked by lifetime net). The top five also appear on the welcome screen.
+Five tabs: **Overview** (lifetime and this visit, plus a balance chart), **Games** (per table, totalled per game), **History** (every result, newest first), **Trophies** (18 for the casino, plus a set for every game: three the casino awards, Regular, Big Night and In the Black, and the game's own moments, such as a natural at Blackjack, The Hammer at Hold'em or Thirteen Orphans at Mahjong; a few are secret) and **Leaders** (every saved player, ranked by lifetime net). The top five also appear on the welcome screen.
 
 ### The loan shark
 
@@ -369,8 +379,8 @@ The current release is **1.3.0**. See the [changelog](CHANGELOG.md) for what's i
 | ✅ | Blackjack side bets (Perfect Pairs, 21+3) and up to three hands |
 | ✅ | 1.2: Claude Code sessions join as AI players through an MCP server, at five games |
 | ✅ | 1.3: Mahjong, American with an original card and Cantonese with faan scoring, with AI players |
-| ⏭️ | 1.4: trophies for each game, from the casino and from moments the games report ([plan](docs/plans/1.4-game-trophies.md)) |
-| ⏭️ | 1.4: local multiplayer, friends at your table from their own computers on your home network ([plan](docs/plans/1.4-local-multiplayer.md)) |
+| 🚧 | 1.4: trophies for each game, from the casino and from moments the games report ([plan](docs/plans/1.4-game-trophies.md)) |
+| 🚧 | 1.4: friends at your table from their own computers on your home network ([plan](docs/plans/1.4-local-multiplayer.md)) |
 | ⬜ | More games: keno, three card poker, sic bo… |
 | ⬜ | Richer per-game results in Stats |
 

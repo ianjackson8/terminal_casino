@@ -3,6 +3,44 @@
 All notable changes to Terminal Casino. Versions follow [semver](https://semver.org). Each game is
 versioned on its own (see the table under each release); `docs/GAME_SPEC.md` has its own version.
 
+## [1.4.0] — unreleased
+
+### Friends at the table
+- **Play from another computer:** friends on your home network join with
+  `python main.py --join <address> <code>`, using their own profile and balance (kept on the host, so
+  they're on its leaderboard). Turn on **Friends on network** in Settings. The lobby's Players panel
+  shows the address and a join code that changes every time the casino starts. Without the setting,
+  `--join` works from another terminal on the same computer.
+- **Safe enough for a home network:** an optional 4-digit PIN per profile; wrong codes or PINs lock an
+  address out for five minutes; the host approves every join. It isn't encrypted, so don't use it on
+  public Wi-Fi.
+- **The friend's screen** is drawn by the game itself from what their seat can see, in their own game
+  options (e.g. Mahjong tile script). Between turns it follows the table. A generic view covers any game
+  that doesn't draw its own, or a version mismatch.
+- **At the table:** key caps and a countdown for every decision, with a separate turn clock for friends
+  (90 s by default, in Settings); a bet builder for Roulette, Craps and Baccarat; chat; standing up
+  after the round. A dropped connection keeps the seat, and signing in again takes it back.
+- Friends show in cyan, without "(AI)".
+
+### Trophies for every game
+- **The casino's own** for each game: Regular (10 visits), Big Night (25x the table minimum in one
+  visit) and In the Black (+$500 lifetime at that game).
+- **The games' own moments,** reported by each game, for you and for remote players.
+- **Stats → Trophies** groups them by game, scrolls, keeps secret ones hidden, and marks retired ones.
+
+### For game makers: plugin spec v1.3
+- **§3.8 Game trophies:** `PLUGIN_META["trophies"]`; `run()` may return `{"balance", "trophies"}` when
+  `table["casino"]["features"]` says so; `remote.award` for remote players.
+- **§3.9 Views for people:** `remote.update` keeps a friend's screen live; `render_view(view, width,
+  height)` draws it in the game's own style; `RemotePlayer.kind`; a `sample_views.jsonl` that
+  `casino.check` draws at 80x17 and 140x33.
+- **Tools:** `remote_sim` and `game_review.py` take `--people` and `--views`;
+  `scripts/guest_view.py` shows a friend's screen from saved views, checks it and picks samples.
+
+### Games in this release
+Blackjack 5.5.0, Texas Hold'em 1.2.1, Mahjong 1.5.0 (trophies, live views and their own friend screen);
+Roulette, Craps, Baccarat, Slots and Video Poker: in progress.
+
 ## [1.3.0] — 2026-12-23
 
 ### New game: Mahjong 1.4.1

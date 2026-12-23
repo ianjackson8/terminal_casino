@@ -38,7 +38,7 @@ versioned on its own (see the table under each release); `docs/GAME_SPEC.md` has
   `scripts/guest_view.py` shows a friend's screen from saved views, checks it and picks samples.
 
 ### Games in this release
-Blackjack 5.5.0, Texas Hold'em 1.2.1, Mahjong 1.5.0, Roulette 1.4.0, Craps 1.3.0, Baccarat 1.3.0 (trophies,
+Blackjack 5.5.0, Texas Hold'em 1.2.1, Mahjong 1.5.1, Roulette 1.4.1, Craps 1.3.0, Baccarat 1.3.0 (trophies,
 live views and their own friend screen); Slots 1.2.0, Video Poker 1.1.0 (trophies).
 
 ## [1.3.0] — 2026-12-23

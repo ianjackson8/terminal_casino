@@ -31,10 +31,21 @@ versioned on its own (see the table under each release); `docs/GAME_SPEC.md` has
 - **Four tables:** American ($1 per 25-point hand), High Stakes ($10, hard bots), Cantonese ($0.25 a
   point, 3–13 faan) and Cantonese High Stakes ($1 a point, hard bots, 8-faan limit).
 
+### Game options on the Settings page
+- A game can now offer its own options (how it looks and feels, never the odds or the money). They
+  appear on the Settings page under the game, marked ⚙: ← → changes one, R resets it, and a
+  preview drawn by the game updates as you change it. Values are saved in `game_settings.json`
+  under `game_options` and apply at every table of that game.
+
+### For game makers: plugin spec v1.2
+- New, optional §3.7 Game options: `PLUGIN_META["options"]` (same schema as `rules`), passed to
+  `run()` as `table["options"]`, and an optional `preview_option(name, value, width)`.
+  `casino.check` validates the schema and renders every preview value. Games that don't declare
+  options are unaffected.
+
 ### Games in this release
 Mahjong 1.3.1 (new); unchanged from 1.2.0: Blackjack 5.4.1, Roulette 1.3.0, Baccarat 1.2.0,
-Craps 1.2.0, Slots 1.1.1, Texas Hold'em 1.1.1 and Video Poker 1.0.1. The plugin spec is unchanged
-at v1.1.
+Craps 1.2.0, Slots 1.1.1, Texas Hold'em 1.1.1 and Video Poker 1.0.1. The plugin spec is v1.2.
 
 ## [1.2.0] — 2026-12-22
 

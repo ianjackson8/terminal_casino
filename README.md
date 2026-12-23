@@ -8,7 +8,7 @@
   <img alt="Built with Rich" src="https://img.shields.io/badge/built%20with-rich-0B3D2E?style=flat-square">
   <img alt="Games: 8" src="https://img.shields.io/badge/games-8%20%C2%B7%20blackjack%20%C2%B7%20roulette%20%C2%B7%20baccarat%20%C2%B7%20craps%20%C2%B7%20slots%20%C2%B7%20hold'em%20%C2%B7%20video%20poker%20%C2%B7%20mahjong-FFD700?style=flat-square&labelColor=0B3D2E">
   <img alt="Tables: 26" src="https://img.shields.io/badge/tables-26-FFD700?style=flat-square&labelColor=0B3D2E">
-  <img alt="Plugin spec v1.1" src="https://img.shields.io/badge/plugin%20spec-v1.1-D72027?style=flat-square">
+  <img alt="Plugin spec v1.2" src="https://img.shields.io/badge/plugin%20spec-v1.2-D72027?style=flat-square">
 </p>
 
 <p align="center">
@@ -143,7 +143,7 @@ Every game follows the same house style from the [plugin spec](docs/GAME_SPEC.md
   <img alt="The table editor for the Single Deck table: name, minimum and maximum bet, and the four blackjack rules (decks, double after split, splits per hand, insurance)" src="docs/readme/table-editor.svg" width="100%">
 </picture>
 
-Open **Settings** (`G`) to add, duplicate, edit or close tables. Each game declares the rules it accepts, and the editor offers exactly those: on/off switches, lists to pick from, and numbers with limits. Anything you don't change stays at the game's default. The game then enforces the table's limits and rules.
+Open **Settings** (`G`) to add, duplicate, edit or close tables. Each game declares the rules it accepts, and the editor offers exactly those: on/off switches, lists to pick from, and numbers with limits. Anything you don't change stays at the game's default. The game then enforces the table's limits and rules. Games can also offer their own options, such as the characters on Mahjong's tiles. These are listed under the game with a ⚙, apply at every table, and show a live preview as you change them.
 
 ### Stats
 

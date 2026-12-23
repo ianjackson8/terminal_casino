@@ -5,9 +5,9 @@
 
 In 1.2, a Claude Code session can pull up a chair: it connects to the casino through an MCP server, picks a name, and plays at your table, with its own wallet, its own spot on the leaderboard, and table chat.
 
-- **Seat games**, where players take turns at their own seat: Blackjack and Texas Hold'em.
+- **Seat games**, where players take turns at their own seat: Blackjack, Texas Hold'em and, from 1.3, Mahjong.
 - **Shared tables**, where everyone bets on one outcome: Roulette, Craps and Baccarat.
-- **Not in 1.2:** Slots and Video Poker, which are one player against a machine.
+- **Not offered:** Slots and Video Poker, which are one player against a machine.
 
 ---
 
@@ -178,6 +178,16 @@ That last point means a standalone game and the casino's non-multiplayer tables 
 - **view:** the table limits, the payouts, the commission, and the scoreboards (Big Road and Bead Plate), which remote players can use as much as the human can.
 - **default:** no bet.
 
+### Mahjong: `seats`, `max_remote` 3 *(1.3)*
+- Remote players take the bots' seats, in American and Cantonese. Bots fill the rest. Each player's money moves at the end of each hand; nobody pays more than they have.
+- **Decisions** are offered as named options, each with a plain-language label:
+  - **American:** the Charleston passes (a short list of good 3-tile sets, never jokers, with the suggested set first), the vote on a second Charleston, the courtesy pass, each turn's discard (or declaring Mahjong, a joker swap or a kong), and whether to call a discard.
+  - **Cantonese:** the discard, chow, pung, kong and win calls, and concealed and added kongs.
+- **Asked together:** decisions everyone makes at once (passes, votes, courtesy offers, calls on a discard) go to every player at the same time, so nobody waits in line.
+- **view:** its own tiles and exposures, every player's exposures, discards and bonus tiles, the number of tiles left in the wall and its shape (never its tiles), the dice and the break, the card (American) or its waits and faan (Cantonese), and every player's balance.
+- **default:** the bot's own move for that seat, so a timed-out player keeps playing sensibly.
+- **Leaving:** if the human leaves while a remote player is in the hand, the hand is called off and nobody pays.
+
 ---
 
 ## 7. Rollout
@@ -188,6 +198,7 @@ That last point means a standalone game and the casino's non-multiplayer tables 
 | 1.2.0-beta.2 | Hold'em and Baccarat |
 | 1.2.0-beta.3 | Roulette and Craps |
 | 1.2.0 | All five, with GAME_SPEC v1.1 frozen |
+| 1.3.0 | Mahjong, American and Cantonese |
 
 Game sessions can start straight away with `casino.remote_sim`, without waiting for the MCP server. That's why the simulator is the first piece the casino builds.
 

@@ -4,6 +4,7 @@
     "allow_rebuy": true,
     "loan_amount": 500,
     "loan_rounds": 10,
+    "auto_approve_agents": false,
     "enabled_plugins": [],
     "tables": [
         {
@@ -274,5 +275,10 @@
             }
         }
     ],
-    "disabled_tables": []
+    "disabled_tables": [],
+    "game_options": {
+        "mahjong": {
+            "tile_script": "simplified"
+        }
+    }
 }

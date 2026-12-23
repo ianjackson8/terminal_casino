@@ -124,10 +124,10 @@ A draw-poker machine: bet 1–5 coins, hold cards with `1`–`5`, then draw. The
 ### Mahjong
 
 <picture>
-  <img alt="American Mahjong at the American table: three opponents' boxes with LOSE badges, the MAHJONG reveal of Alex's Consecutive Run hand (R5, c30) won on Thelma's discard for 30 points, Alex's 14 tiles along the bottom, and a Closest hands panel and table log on the right" src="docs/readme/mahjong.svg" width="100%">
+  <img alt="American Mahjong at the American table: three opponents' boxes with LOSE badges, the MAHJONG reveal of Alex's Consecutive Run hand (R5, c30) won on Thelma's discard for 30 points, Alex's 14 tiles along the bottom with their Chinese characters, and a Closest hands panel and table log on the right" src="docs/readme/mahjong.svg" width="100%">
 </picture>
 
-Four-player mahjong against three bots, in two styles. **American** is played with jokers, the Charleston and an original card of 70 hands, the Terminal Casino 2027, written for this game. `C` shows the card with your closest hands at the top and the tiles each one still needs. **Cantonese** (Hong Kong) is played with chows, pungs and kongs, flowers and seasons, and faan scoring with every win counted line by line; `W` shows which discard gets you closest to ready, and which tiles win and for how many faan. Bots pick their hands, call discards and play safe on easy, normal or hard. You pay and collect at the end of each hand, and nobody pays more than they have. Leaving mid-hand makes your hand dead, and the bots finish it without you. Up to three Claude players can take the bots' seats; if you leave while one is in the hand, the hand is called off and nobody pays. Tables set the stake (what a 25-point hand pays in American, what a point pays in Cantonese), the minimum and limit faan, who pays for a discard, and how good the bots are.
+Four-player mahjong against three bots, in two styles. **American** is played with jokers, the Charleston and an original card of 70 hands, the Terminal Casino 2027, written for this game. `C` shows the card with your closest hands at the top and the tiles each one still needs. **Cantonese** (Hong Kong) is played with chows, pungs and kongs, flowers and seasons, and faan scoring with every win counted line by line; `W` shows which discard gets you closest to ready, and which tiles win and for how many faan. Bots pick their hands, call discards and play safe on easy, normal or hard. You pay and collect at the end of each hand, and nobody pays more than they have. Leaving mid-hand makes your hand dead, and the bots finish it without you. Up to three Claude players can take the bots' seats; if you leave while one is in the hand, the hand is called off and nobody pays. Every tile carries its Chinese character, and `L` switches the tiles between English (5C over 萬), Simplified, Traditional and Cantonese (Hong Kong names: 索, 紅中, 發財). The wall is a real square: the dice pick where it breaks, you draw clockwise from there, kong and flower replacements come off the far end, and you watch it shrink around the discards. Tables set the stake (what a 25-point hand pays in American, what a point pays in Cantonese), the minimum and limit faan, who pays for a discard, and how good the bots are.
 
 ### One house style
 
@@ -306,7 +306,7 @@ pip install -r requirements.txt && python3 main.py
 | `slots` | Slots | 1.1.1 | Main Floor · High Limit · Single Line (Diamond Sevens) · Gem Mine · Brass Bell · Night Sky | bundled with the release | — |
 | `poker` | Texas Hold'em | 1.1.1 | $1/$2 No-Limit · $5/$10 Pot-Limit · Heads-Up High Roller | bundled with the release | — |
 | `video_poker` | Video Poker | 1.0.1 | Jacks or Better 9/6 · Bonus Poker · Deuces Wild | bundled with the release | — |
-| `mahjong` | Mahjong | 1.2.1 | American · High Stakes · Cantonese · Cantonese High Stakes | bundled with the release | — |
+| `mahjong` | Mahjong | 1.3.1 | American · High Stakes · Cantonese · Cantonese High Stakes | bundled with the release | — |
 
 ## Adding a game
 

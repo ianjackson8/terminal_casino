@@ -5,7 +5,7 @@ versioned on its own (see the table under each release); `docs/GAME_SPEC.md` has
 
 ## [1.3.0] — unreleased
 
-### New game: Mahjong 1.2.1
+### New game: Mahjong 1.3.1
 - **Two styles, four seats, three bots:** American Mahjong and Cantonese (Hong Kong) Mahjong, against
   bots on easy, normal or hard.
 - **American:** 152 tiles with jokers and flowers, the full Charleston (blind passes, a second
@@ -23,11 +23,16 @@ versioned on its own (see the table under each release); `docs/GAME_SPEC.md` has
   its own tiles. Decisions everyone makes at once (Charleston passes, votes, courtesy offers and
   calls on a discard) are asked of everyone together, so nobody waits in line. If you leave while an
   AI player is in the hand, the hand is called off and nobody pays.
+- **Tiles in four scripts:** every tile carries its Chinese character, and `L` switches between
+  English (5C over 萬), Simplified (筒 条 万), Traditional (筒 條 萬) and Cantonese (索, 紅中, 發財,
+  with Hong Kong call words). The choice is remembered and survives upgrades.
+- **A real wall:** a square of 2-high stacks. The dice pick the break, draws go clockwise from it,
+  and kong and flower replacements come off the far end. It shrinks live around the discards.
 - **Four tables:** American ($1 per 25-point hand), High Stakes ($10, hard bots), Cantonese ($0.25 a
   point, 3–13 faan) and Cantonese High Stakes ($1 a point, hard bots, 8-faan limit).
 
 ### Games in this release
-Mahjong 1.2.1 (new); unchanged from 1.2.0: Blackjack 5.4.1, Roulette 1.3.0, Baccarat 1.2.0,
+Mahjong 1.3.1 (new); unchanged from 1.2.0: Blackjack 5.4.1, Roulette 1.3.0, Baccarat 1.2.0,
 Craps 1.2.0, Slots 1.1.1, Texas Hold'em 1.1.1 and Video Poker 1.0.1. The plugin spec is unchanged
 at v1.1.
 

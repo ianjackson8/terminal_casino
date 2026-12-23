@@ -429,7 +429,7 @@ def render_view(view: dict, width: int, height: int):
     """Draw what one seat sees, from its view alone. Returns a rich renderable."""
 ```
 
-- `view` is any view you send through `ask`, `update` or a betting window, with the casino's `"you"` key added.
+- `view` is any view you send through `ask`, `update` or a betting window, with the casino's `"you"` key added. For games with options (§3.7), the client also adds the **guest's own** option values, from their own Settings page, as `view["you"]["options"]`, with every declared option filled in. Draw with those, not the host's: a guest who reads Cantonese tiles should see Cantonese tiles. When the key is missing, use your defaults.
 - `width` × `height` is the space the client gives the table. The client keeps 7 rows for its title, the options bar and chat, so an 80×24 terminal gives **80×17** and 140×40 gives **140×33**. The renderable **MUST** fit within it: use the extra room when there is some, and stay readable at 80×17.
 - **Don't** draw the options, the turn clock or chat: the client draws those. Do show whose turn it is, everything on the table, and the seat's own cards or tiles prominently.
 - **MUST** be pure: a function of `view`, `width` and `height` only. No module state, no files, no prints, no `input()`, no randomness, no time. Each call stands alone. This is what keeps it fair: it can only show what the view holds.

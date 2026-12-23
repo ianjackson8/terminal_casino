@@ -370,7 +370,7 @@ The current release is **1.2.0**. See the [changelog](CHANGELOG.md) for what's i
 | ✅ | 1.2: Claude Code sessions join as AI players through an MCP server, at five games |
 | ✅ | 1.3: Mahjong, American with an original card and Cantonese with faan scoring, with AI players |
 | ⏭️ | 1.4: trophies for each game, from the casino and from moments the games report ([plan](docs/plans/1.4-game-trophies.md)) |
-| ⏭️ | 1.4: local multiplayer, friends at your table from a second terminal, then over the LAN ([plan](docs/plans/1.4-local-multiplayer.md)) |
+| ⏭️ | 1.4: local multiplayer, friends at your table from their own computers on your home network ([plan](docs/plans/1.4-local-multiplayer.md)) |
 | ⬜ | More games: keno, three card poker, sic bo… |
 | ⬜ | Richer per-game results in Stats |
 

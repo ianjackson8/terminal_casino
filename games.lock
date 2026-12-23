@@ -21,8 +21,8 @@
         },
         "mahjong": {
             "source": "~/Documents/Misc/casino-games/mahjong",
-            "tag": "v1.3.1",
-            "version": "1.3.1",
+            "tag": "v1.4.0",
+            "version": "1.4.0",
             "name": "Mahjong"
         },
         "poker": {

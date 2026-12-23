@@ -340,7 +340,7 @@ PLUGIN_META = {
 
 - **MUST NOT:** let an option change the odds, the money, the rules, or what any other player sees or is told. Anything that does is a table rule.
 - **MUST:** apply every value in `options`. When `table` or `"options"` is missing (an older casino, or the game run on its own), use the game's own defaults.
-- **MUST NOT:** keep a second copy of an option in the game's own files, or offer a key at the table that changes it. The Settings page is the one place to change it.
+- **MUST NOT:** save the player's choice in the game's own files, or offer a key at the table that changes it. The Settings page is the one place to change it. Keeping the defaults in the game's settings file, for when it runs on its own, is fine.
 - **MUST** (if `preview_option` is defined): be quick (well under 0.25 s), print nothing, have no side effects, fit within `width`, and import what it needs lazily (§4.4).
 - Options are stored in the casino's `game_settings.json` under `game_options` (§6). A saved value that's no longer valid, for example after the game drops a choice, is ignored with a warning and the default is used.
 - Adding an option, or a choice to one, is a MINOR version bump. Removing or renaming one is MINOR too: old saved values fall back to the default.

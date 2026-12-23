@@ -52,15 +52,50 @@ CHROME = next((p for p in ("/Applications/Google Chrome.app/Contents/MacOS/Googl
                            shutil.which("google-chrome") or "", shutil.which("chromium") or "") if p and Path(p).exists()), None)
 
 
-def find_table(game: str, name: str | None) -> dict | None:
-    '''A table from game_settings.json by name, or None for the game's default table.'''
-    if not name:
+def find_table(game: str, name: str | None, overrides: list | None = None) -> dict | None:
+    '''The `table` argument the casino would pass for a table from game_settings.json, found by name
+    (None: the game's default table): every rule with defaults filled in, plus the game's options
+    (GAME_SPEC §3.7) from game_options, with --option NAME=VALUE on top. None when the game
+    takes no table at all.'''
+    import importlib.util
+    import inspect
+    from types import SimpleNamespace
+    sys.path.insert(0, str(ROOT))
+    from casino.tables import build_tables, check_rule_value
+    folder = ROOT / "plugins" / game
+    sys.path.insert(0, str(folder))
+    spec = importlib.util.spec_from_file_location(f"_review_{game}", folder / "plugin.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    sys.path.remove(str(folder))
+    meta = module.PLUGIN_META
+    if "table" not in inspect.signature(module.run).parameters:
+        if name:
+            sys.exit(f"{game} takes no table argument, so --table can't be used")
         return None
-    tables = json.loads((ROOT / "game_settings.json").read_text()).get("tables") or []
+    plugin = SimpleNamespace(key=game, name=meta.get("name", game), version=meta.get("version", ""),
+                             min_bet=float(meta.get("min_bet", 0)), rules=meta.get("rules") or {},
+                             options=meta.get("options") or {}, accepts_table=True, multiplayer=None)
+    settings = json.loads((ROOT / "game_settings.json").read_text())
+    for item in overrides or []:
+        key, _, raw = item.partition("=")
+        option = plugin.options.get(key)
+        if option is None:
+            sys.exit(f"{plugin.name} has no option {key!r} (options: {', '.join(plugin.options) or 'none'})")
+        try:
+            value = json.loads(raw)
+        except json.JSONDecodeError:
+            value = raw
+        why = check_rule_value(option, value)
+        if why:
+            sys.exit(f"--option {key}: {why}")
+        settings.setdefault("game_options", {}).setdefault(game, {})[key] = value
+    tables = build_tables([plugin], settings, log=lambda level, msg: print(f"  [{level}] {msg}"))
+    if not name:
+        return next((t for t in tables if t.id == game), tables[0]).to_run_arg()
     for t in tables:
-        if t.get("game") == game and t.get("name", "").lower() == name.lower():
-            return {"id": t["id"], "name": t["name"], "min_bet": t["min_bet"], "max_bet": t.get("max_bet"),
-                    "rules": t.get("rules") or {}}
+        if t.name.lower() == name.lower():
+            return t.to_run_arg()
     sys.exit(f"No table named {name!r} for {game} in game_settings.json")
 
 
@@ -196,6 +231,8 @@ def main() -> int:
     ap.add_argument("target", help="a plugin key, or 'casino' for the whole app")
     ap.add_argument("--keys", default="", help="comma-separated KEY[:WAIT][:film] steps")
     ap.add_argument("--table", help="table name from game_settings.json (default: the game's default table)")
+    ap.add_argument("--option", action="append", default=[], metavar="NAME=VALUE",
+                    help="set one of the game's options (GAME_SPEC §3.7) for this run, e.g. tile_script=cantonese")
     ap.add_argument("--size", default="140x40", help="terminal COLSxROWS (default 140x40)")
     ap.add_argument("--balance", type=float, default=500.0)
     ap.add_argument("--start-wait", type=float, default=3.0, help="seconds to let the game start")
@@ -207,7 +244,7 @@ def main() -> int:
     args = ap.parse_args()
 
     cols, rows = (int(n) for n in args.size.lower().split("x"))
-    table = None if args.target == "casino" else find_table(args.target, args.table)
+    table = None if args.target == "casino" else find_table(args.target, args.table, args.option)
     s = Session(args.target, table, cols, rows, args.balance, python=args.python, remote=args.remote, clock=args.clock)
     try:
         s.pump(args.start_wait)

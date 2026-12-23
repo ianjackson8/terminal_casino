@@ -280,5 +280,6 @@
         "mahjong": {
             "tile_script": "simplified"
         }
-    }
+    },
+    "lan_enabled": true
 }

@@ -3,8 +3,8 @@
     "games": {
         "ai_blackjack": {
             "name": "Blackjack",
-            "version": "5.4.1",
-            "tag": "v5.4.1",
+            "version": "5.5.0",
+            "tag": "v5.5.0",
             "source": "https://github.com/ianjackson8/ai_blackjack.git"
         },
         "baccarat": {

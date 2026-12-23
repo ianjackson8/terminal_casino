@@ -121,7 +121,9 @@ def main() -> int:
     if args.sample:
         groups = {}
         for r in records:
-            groups.setdefault((r.get("kind"), (r.get("view") or {}).get("phase")), []).append(r)
+            v = r.get("view") or {}
+            stage = next((v[k] for k in ("street", "stage", "round", "step") if isinstance(v.get(k), str)), None)
+            groups.setdefault((r.get("kind"), v.get("phase"), stage), []).append(r)
         picked, i = [], 0
         while len(picked) < args.sample and any(groups.values()):
             for key in list(groups):

@@ -3,9 +3,9 @@
 All notable changes to Terminal Casino. Versions follow [semver](https://semver.org). Each game is
 versioned on its own (see the table under each release); `docs/GAME_SPEC.md` has its own version.
 
-## [1.3.0] — unreleased
+## [1.3.0] — 2026-12-23
 
-### New game: Mahjong 1.4.0
+### New game: Mahjong 1.4.1
 - **Two styles, four seats, three bots:** American Mahjong and Cantonese (Hong Kong) Mahjong, against
   bots on easy, normal or hard.
 - **American:** 152 tiles with jokers and flowers, the full Charleston (blind passes, a second
@@ -48,7 +48,7 @@ versioned on its own (see the table under each release); `docs/GAME_SPEC.md` has
   options are unaffected.
 
 ### Games in this release
-Mahjong 1.4.0 (new); unchanged from 1.2.0: Blackjack 5.4.1, Roulette 1.3.0, Baccarat 1.2.0,
+Mahjong 1.4.1 (new); unchanged from 1.2.0: Blackjack 5.4.1, Roulette 1.3.0, Baccarat 1.2.0,
 Craps 1.2.0, Slots 1.1.1, Texas Hold'em 1.1.1 and Video Poker 1.0.1. The plugin spec is v1.2.
 
 ## [1.2.0] — 2026-12-22

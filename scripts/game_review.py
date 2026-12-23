@@ -77,6 +77,7 @@ def find_table(game: str, name: str | None, overrides: list | None = None) -> di
                              min_bet=float(meta.get("min_bet", 0)), rules=meta.get("rules") or {},
                              options=meta.get("options") or {}, accepts_table=True, multiplayer=None)
     settings = json.loads((ROOT / "game_settings.json").read_text())
+    settings["tables"] = [t for t in settings.get("tables") or [] if isinstance(t, dict) and t.get("game") == game]
     for item in overrides or []:
         key, _, raw = item.partition("=")
         option = plugin.options.get(key)

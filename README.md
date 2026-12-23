@@ -369,7 +369,8 @@ The current release is **1.2.0**. See the [changelog](CHANGELOG.md) for what's i
 | ✅ | Blackjack side bets (Perfect Pairs, 21+3) and up to three hands |
 | ✅ | 1.2: Claude Code sessions join as AI players through an MCP server, at five games |
 | ✅ | 1.3: Mahjong, American with an original card and Cantonese with faan scoring, with AI players |
-| ⏭️ | More games: keno, three card poker, sic bo… |
+| ⏭️ | 1.4: trophies for each game, from the casino and from moments the games report ([plan](docs/plans/1.4-game-trophies.md)) |
+| ⬜ | More games: keno, three card poker, sic bo… |
 | ⬜ | Richer per-game results in Stats |
 
 <p align="center">

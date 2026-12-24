@@ -35,6 +35,8 @@ import time
 from pathlib import Path
 from typing import Callable, Dict, List, Optional
 
+from casino.shared import SharedTable
+
 GUEST_PORT = 47100
 JOIN_ALPHABET = "ACDEFGHJKMNPQRTUVWXY34679"     # no look-alikes (0/O, 1/I/L, 2/Z, 5/S, 8/B)
 MAX_FAILS, LOCKOUT_S = 5, 300.0
@@ -127,8 +129,10 @@ class Seat:
 
 class House:
     def __init__(self, root: Path, settings: Callable[[], dict], log: Callable[[str], None] = print,
-                 auto: bool = False):
+                 auto: bool = False, tables: Callable[[], list] = None):
         self.root, self.settings, self.log, self.auto = root, settings, log, auto
+        self.tables = tables or (lambda: [])         # the open tables (casino.tables.Table), for shared tables
+        self.shared: Dict[str, SharedTable] = {}     # table id -> the running shared table
         self.run_dir = root / "run"
         self.token = secrets.token_hex(16)
         self.code = new_join_code()
@@ -221,7 +225,7 @@ class House:
                 self._reap()
                 now = time.monotonic()
                 with self.lock:
-                    busy = bool(self.presence or self.seats)
+                    busy = bool(self.presence or self.seats or self.shared)
                     for seat in list(self.seats.values()):
                         if seat.sock is None and seat.dropped_at and now - seat.dropped_at > RESUME_S:
                             self.log(f"{seat.sid}: never came back; closing their session")
@@ -242,6 +246,10 @@ class House:
             seats = list(self.seats.values())
         for p in presences:
             p.send({"event": "closing"})
+        with self.lock:
+            tables = list(self.shared.values())
+        for st in tables:
+            st.house.close()
         for seat in seats:
             self._signal(seat, signal.SIGINT)
         deadline = time.monotonic() + CLOSE_GRACE_S
@@ -291,6 +299,8 @@ class House:
                     if not isinstance(req, dict) or req.get("token") != self.token:
                         raise PermissionError("bad token")
                     op = req.get("op")
+                    if op == "sit" and me is None:      # this connection becomes a seat's stream
+                        return self.handle_seat(req, rfile, wfile, send)
                     if op == "attach":
                         me = self._attach(req, send)
                         result = self._info(me)
@@ -352,6 +362,82 @@ class House:
             threading.Thread(target=self.close_all, daemon=True).start()
             return {}
         raise ValueError(f"unknown op {op!r}")
+
+    # ---- shared tables (2.0, casino/shared.py) ----
+
+    def handle_seat(self, req: dict, rfile, wfile, send) -> None:
+        '''A session sits at a shared table: start the table if it isn't running, then pass the seat's
+        screen down and its keys up until it stands. Frames both ways: 1 byte kind + 4-byte length + payload.'''
+        sid, table_id = req.get("session"), req.get("table_id")
+        with self.lock:
+            me = self.presence.get(sid)
+        if me is None or not me.name or (req.get("name") or "").lower() != me.name.lower():
+            return send({"ok": False, "error": "sign in first"})
+        table = next((t for t in self.tables() if t.id == table_id), None)
+        if table is None or not table.plugin.shared:
+            return send({"ok": False, "error": "that table isn't a shared table"})
+        balance = float(req.get("balance") or 0)
+        if balance < table.min_bet:
+            return send({"ok": False, "error": f"{table.label} needs at least ${table.min_bet:,.2f}"})
+        with self.lock:
+            if self.closing:
+                return send({"ok": False, "error": "the casino is closing"})
+            st = self.shared.get(table_id)
+            if st is not None and not st.thread.is_alive():
+                st = None
+            if st is not None and len(st.house.seats) >= st.max_seats:
+                return send({"ok": False, "error": f"{table.label} is full"})
+            if st is None:
+                st = SharedTable(table.plugin, table, self.log, self._table_ended,
+                                 turn_seconds=float(self.settings().get("people_turn_seconds") or 60))
+                self.shared[table_id] = st
+                st.start()
+                self.log(f"{table.label}: table opened")
+        send({"ok": True, "table": table.label})
+        wlock = threading.Lock()
+
+        def out(kind: str, payload: bytes) -> None:
+            with wlock:
+                wfile.write(kind.encode() + struct.pack(">I", len(payload)) + payload)
+                wfile.flush()
+
+        size = (int(req.get("cols") or 80), int(req.get("rows") or 24))
+        seat = st.house.add_person(me.name, balance, size, out, sid=sid)
+        with self.lock:
+            me.where, me.table_id = f"at {table.label}", table_id
+        self._broadcast_who()
+        try:
+            while True:
+                head = rfile.read(5)
+                if len(head) < 5:
+                    break
+                kind, n = head[:1], struct.unpack(">I", head[1:])[0]
+                if n > 1 << 20:
+                    break
+                body = rfile.read(n) if n else b""
+                if len(body) < n:
+                    break
+                if kind == b"k":
+                    st.house.keys(seat, body)
+                elif kind == b"r":
+                    size = json.loads(body)
+                    st.house.resize(seat, int(size["cols"]), int(size["rows"]))
+                elif kind == b"j" and json.loads(body).get("leave"):
+                    st.house.ask_leave(seat)
+        except (OSError, ValueError, KeyError, TypeError):
+            pass
+        finally:
+            st.house.ask_leave(seat, gone=True)
+            with self.lock:
+                if me.table_id == table_id:
+                    me.where, me.table_id = "in the lobby", None
+            self._broadcast_who()
+
+    def _table_ended(self, st: SharedTable) -> None:
+        with self.lock:
+            if self.shared.get(st.table.id) is st:
+                del self.shared[st.table.id]
+        self.log(f"{st.table.label}: table closed" + (f" ({st.error})" if st.error else ""))
 
     def _claim(self, me: Presence, name: str) -> dict:
         key = name.strip().lower()
@@ -578,7 +664,7 @@ class House:
                 self._end_seat(seat)
 
 
-def serve(root: Path, load_settings: Callable[[], dict], auto: bool = False) -> int:
+def serve(root: Path, load_settings: Callable[[], dict], auto: bool = False, tables: Callable[[], list] = None) -> int:
     '''python main.py --serve [--auto]: run the House. --auto is how a host's session starts it.'''
     run_dir = root / "run"
     run_dir.mkdir(parents=True, exist_ok=True)
@@ -594,7 +680,7 @@ def serve(root: Path, load_settings: Callable[[], dict], auto: bool = False) -> 
     if running is not None:
         log(f"the casino is already open (pid {running['pid']})")
         return 1
-    house = House(root, load_settings, log=log, auto=auto)
+    house = House(root, load_settings, log=log, auto=auto, tables=tables)
     house.start()
     signal.signal(signal.SIGTERM, lambda *_: house.stopped.set())
     if not auto:

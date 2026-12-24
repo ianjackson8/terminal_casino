@@ -228,6 +228,93 @@ def run_table(ui, table, player: Player, server: TableServer = None, house: Hous
     return True
 
 
+def run_shared_table(ui, table, player: Player, house: HouseLink) -> bool:
+    '''Sit at a shared table (2.0, GAME_SPEC §3.10): the House runs the game; this terminal becomes this
+    seat's screen. Each round's result lands in the wallet as it's settled. Ctrl-C asks to leave; a
+    second Ctrl-C walks away (an unsettled round is lost).'''
+    import select
+    import shutil
+    import signal
+    import termios
+    import tty
+    plugin = table.plugin
+    size = shutil.get_terminal_size((80, 24))
+    try:
+        link = house.sit(table.id, player.name, player.balance, (size.columns, size.lines))
+    except (HouseError, OSError) as err:
+        ui.error(f"Couldn't sit at {table.label}: {err}")
+        return False
+    balance_before, started = player.balance, time.monotonic()
+    trophies, reason, leave_asked = [], None, None
+    ui.stop()
+    fd = sys.stdin.fileno()
+    saved = termios.tcgetattr(fd)
+    tty.setcbreak(fd, termios.TCSADRAIN)
+    resized = [False]
+    old_winch = signal.signal(signal.SIGWINCH, lambda *_: resized.__setitem__(0, True))
+    out = sys.stdout.buffer
+    try:
+        while reason is None:
+            try:
+                if resized[0]:
+                    resized[0] = False
+                    s = shutil.get_terminal_size((80, 24))
+                    link.send(b"r", json.dumps({"cols": s.columns, "rows": s.lines}).encode())
+                if leave_asked and time.monotonic() - leave_asked > 30:
+                    reason = "walked away"
+                    break
+                ready, _, _ = select.select([link.sock, fd], [], [], 0.25)
+                if fd in ready:
+                    data = os.read(fd, 1024)
+                    if data:
+                        link.send(b"k", data)
+                if link.sock in ready:
+                    for kind, payload in link.frames():
+                        if kind == b"o":
+                            out.write(payload)
+                            out.flush()
+                            continue
+                        msg = json.loads(payload)
+                        if "balance" in msg:
+                            player.balance = max(0.0, float(msg["balance"]))
+                            player.dirty = True
+                        if msg.get("award"):
+                            trophies += msg["award"]
+                        if "release" in msg:
+                            reason = msg["release"]
+                    if link.closed and reason is None:
+                        reason = "lost the table"
+            except InterruptedError:
+                continue
+            except KeyboardInterrupt:
+                if leave_asked is None:
+                    leave_asked = time.monotonic()
+                    try:
+                        link.send(b"j", b'{"leave": true}')
+                    except OSError:
+                        reason = "lost the table"
+                else:
+                    reason = "walked away"
+    finally:
+        signal.signal(signal.SIGWINCH, old_winch)
+        termios.tcsetattr(fd, termios.TCSADRAIN, saved)
+        link.close()
+        out.write(b"\x1b[0m\x1b[?25h\x1b[?1049l")      # in case the game left its screen up
+        out.flush()
+        house.where("in the lobby")
+        ui.start()
+
+    player.record_game(table.label, balance_before, time.monotonic() - started, game=plugin.name)
+    achievements.check_game(ui, player, plugin, table.min_bet, player.balance - balance_before)
+    for t in achievements.award_game(player.profile, plugin, trophies, log=ui.log):
+        ui.log(f"[bold gold1]★ {esc(plugin.name)} trophy:[/] [bold]{esc(t['name'])}[/] [grey62]— {esc(t['desc'])}[/]")
+        player.dirty = True
+    delta = player.balance - balance_before
+    verb = f"won [green]{money(delta)}[/]" if delta > 0 else f"lost [red]{money(-delta)}[/]" if delta < 0 else "broke even"
+    ui.log(f"[bold]{esc(table.label)}[/]: {verb}" + (f" [grey62]({esc(reason)})[/]" if reason not in (None, "left the table") else ""))
+    return True
+
+
 def can_rebuy(player: Player, tables: list, settings: dict) -> bool:
     '''The loan shark only shows up when the player can't afford any open table.'''
     if not settings.get("allow_rebuy", True):
@@ -380,7 +467,8 @@ def lobby_loop(ui, all_plugins: list, settings: dict, store: ProfileStore, playe
                 ui.error(f"{table.label} needs at least {money(table.min_bet)} — you have {money(player.balance)}.")
                 continue
             before = player.balance
-            if run_table(ui, table, player, server, house):
+            shared = table.plugin.shared and house is not None
+            if (run_shared_table(ui, table, player, house) if shared else run_table(ui, table, player, server, house)):
                 delta = player.balance - before
                 bar.after_round(ui, player, delta)
                 achieve(kind="round", delta=delta, before=before, min_bet=table.min_bet)
@@ -443,6 +531,18 @@ def announce_friends(ui, house: HouseLink, reload: bool = False) -> None:
         ui.log(f"[cyan]Friends can join:[/] python main.py --join {esc(line.replace(' · code ', ' '))}")
 
 
+def house_tables():
+    '''For the House: the open tables, read fresh (Settings may change them) over games found once.'''
+    plugins = []
+
+    def tables() -> list:
+        if not plugins:
+            plugins.extend(discover_plugins(PLUGINS_DIR, log=lambda level, msg: None))
+        settings = load_settings()
+        return open_tables(load_tables(plugins, settings), settings)
+    return tables
+
+
 def log_to(ui):
     colour = {"error": "red", "warn": "yellow", "info": "green"}
     return lambda level, msg: ui.log(f"[{colour.get(level, 'yellow')}]{esc(msg)}[/]")
@@ -454,7 +554,7 @@ def main() -> None:
         return
     if "--serve" in sys.argv[1:]:             # the House alone: the casino stays open for friends
         from casino.house import serve
-        sys.exit(serve(ROOT, load_settings, auto="--auto" in sys.argv[1:]))
+        sys.exit(serve(ROOT, load_settings, auto="--auto" in sys.argv[1:], tables=house_tables()))
     if "--join" in sys.argv[1:]:              # a friend's window onto someone else's casino
         from casino import terminal_client
         sys.exit(terminal_client.main(sys.argv[sys.argv.index("--join") + 1:]))

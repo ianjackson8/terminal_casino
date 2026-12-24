@@ -34,6 +34,8 @@ class Plugin:
     preview: Optional[Callable] = None              # optional preview_option(name, value, width) (§3.7)
     trophies: list = field(default_factory=list)    # PLUGIN_META["trophies"]: the game's own trophies (§3.8)
     render_view: Optional[Callable] = None          # optional render_view(view, width, height) (§3.9)
+    shared: Optional[dict] = None                   # PLUGIN_META["shared"] (2.0, GAME_SPEC §3.10)
+    run_shared: Optional[Callable] = None           # run_shared(table, house): a shared table (§3.10)
 
 
 @dataclass
@@ -94,5 +96,7 @@ def discover_plugins(plugins_dir: Path, log: LogFn = _default_log, blocked: List
             preview=getattr(report.module, "preview_option", None),
             trophies=list(meta.get("trophies") or []),
             render_view=getattr(report.module, "render_view", None),
+            shared=meta.get("shared") if callable(getattr(report.module, "run_shared", None)) else None,
+            run_shared=getattr(report.module, "run_shared", None) if meta.get("shared") else None,
         ))
     return found

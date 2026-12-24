@@ -1,6 +1,6 @@
 # Terminal Casino — Game Plugin Spec
 
-**Status:** v1.3 · 2026-12-24, shipped in Terminal Casino 1.4.0 (v1.0 frozen 2026-11-19; v1.1 added §3.6, Remote players; v1.2 added §3.7, Game options; v1.3 adds §3.8, Game trophies, and §3.9, Views for people. All are optional)
+**Status:** v2.0 draft · 2026-12-24, for Terminal Casino 2.0 (adds §3.10, Shared tables; retires §3.9). v1.3 shipped in Terminal Casino 1.4.0 (v1.0 frozen 2026-11-19; v1.1 added §3.6, Remote players; v1.2 added §3.7, Game options; v1.3 adds §3.8, Game trophies, and §3.9, Views for people. All are optional)
 **Applies to:** every game installed under `plugins/`
 
 This document defines what a game must do to plug into Terminal Casino, and how it should look and feel once it's in. Sections marked **MUST** are enforced by the casino or will break things if ignored. **SHOULD** items are house style.
@@ -117,6 +117,7 @@ A module-level dict:
 | `multiplayer` | `dict` | no | *(v1.1)* Remote players the game can seat: `{"mode": "seats" \| "shared", "max_remote": int}` (see §3.6). Requires `run()` to take `remote`. |
 | `options` | `dict` | no | *(v1.2)* The game's own display and comfort options, set on the casino's Settings page (see §3.7). Requires `run()` to take `table`. |
 | `trophies` | `list` | no | *(v1.3)* The game's own trophies: `[{"id", "name", "desc", "secret"?}]` (see §3.8). Requires `run()` to take `table`. |
+| `shared` | `dict` | no | *(v2.0)* A shared table: `{"max_seats": int}`. Requires a module-level `run_shared(table, house)` (see §3.10). |
 
 The loader falls back to the directory name for `name`, `""` for `description`, and `0.0` for `min_bet`. Don't rely on those fallbacks.
 
@@ -404,7 +405,10 @@ if hasattr(remote, "award"):
 - **SHOULD** depend on the game, not the stakes, so a $5 table and a $500 table earn it alike.
 - Adding a trophy is a MINOR version bump. Changing a desc is a PATCH. Removing one is MINOR: profiles that had it keep it, and it shows as "retired".
 
-### 3.9 Views for people *(v1.3, optional)*
+### 3.9 Views for people *(v1.3, optional; retired in 2.0)*
+
+> **Retired in casino 2.0.** Friends now get their own full casino session and sit at shared tables (§3.10), so the casino no longer calls `render_view` or `remote.update` for people. Games may drop them at their next release. The section is kept for 1.4.
+
 
 From casino 1.4, **people** can take remote seats as well as Claude: friends on your home network run `python main.py --join <host> <code>` on their own computer (see [MULTIPLAYER.md](MULTIPLAYER.md)). The casino handles joining, approval, profiles and the network. A game that declares `multiplayer` already works for them unchanged, since they use the same `remote.ask` and betting windows as AI players. Two optional additions make it feel like the real game instead of a form.
 
@@ -448,6 +452,80 @@ python scripts/guest_view.py <game> /tmp/views.jsonl --size 80x24  # see the gue
 **People at the table.** The rules in §3.6 apply to people unchanged: the same views, options, defaults and settling. People get a longer turn clock than AI players: `remote.turn_seconds` is the AI clock, and the casino applies the people's clock itself, so `ticket.seconds_left` is right for each player. If a person drops off the network mid-turn, their ticket times out to the default like anyone's, and they keep their seat until the next round boundary in case they reconnect.
 
 ---
+
+### 3.10 Shared tables *(v2.0, optional)*
+
+From casino 2.0, everyone at the casino (the host, friends on the home network, Claude players) can sit at **the same table**, and the table runs whether or not the host is there. A game opts in with `PLUGIN_META["shared"]` and a second entry point. The House runs it in a thread for as long as anyone is seated.
+
+```python
+PLUGIN_META = {..., "shared": {"max_seats": 6}}
+
+def run_shared(table: dict, house) -> None:
+    """One shared table, until the house closes it. Never touches stdin or stdout."""
+```
+
+Without `shared`, a game is a **personal machine**: each person plays their own copy through `run()`, exactly as in 1.x (Slots and Video Poker work this way).
+
+The reference implementation is [`examples/high_card/plugin.py`](../examples/high_card/plugin.py), about 200 lines. Read it first.
+
+#### The event loop
+
+`run_shared` is one loop over `house.next_event(timeout)`:
+
+| `ev.kind` | Meaning | The game should |
+|---|---|---|
+| `"join"` | `ev.seat` sat down | Give them a screen (people) and deal them in from the next round. |
+| `"key"` | `ev.seat` pressed `ev.key` | Act on it for **that seat only**. |
+| `"resize"` | `ev.seat.console` has a new size | Redraw that seat at `ev.seat.size`. |
+| `"leave"` | `ev.seat` asked to leave (Ctrl-C), or their session is gone (`ev.seat.gone`) | Settle what's riding and `house.release(seat)`: at once if nothing is live or they're gone, else at the end of the round. |
+| `"close"` | The casino is closing the table | Settle and release everyone, then return. |
+| `None` | The timeout passed | Run clocks and animations. Call `next_event` at least every 0.1 s. |
+
+Key names are the casino's own: `"up"` `"down"` `"left"` `"right"` `"enter"` `"esc"` `"tab"` `"backspace"`, `" "` for space, and any other character as itself (`"b"`, `"B"`, `"7"`, `"?"`).
+
+#### `house`
+
+| Call | What it does |
+|---|---|
+| `house.next_event(timeout=0.1)` | The next event, or `None` after `timeout` seconds. |
+| `house.seats` / `house.people` | Everyone seated / the people (not Claude players). |
+| `house.settle(seat, net, note="")` | One round's result for one seat. **Raises `ValueError`** if `net` would take more than `seat.balance`: check before you take a bet. |
+| `house.award(seat, ids)` | Game trophies (§3.8). |
+| `house.release(seat, reason="")` | The seat stands up: a person's session goes back to the lobby. |
+| `house.remote` | A `RemoteTable` (§3.6) for the Claude players: `ask`, `open_betting`, `event`, `say`, exactly as in 1.x. Claude players also arrive as `"join"` events with `seat.kind == "ai"` and `seat.remote` set. |
+| `house.say(text, seat=None)` / `house.messages()` | Table chat. |
+| `house.closing` | True once the casino has asked the table to close. |
+
+#### `Seat`
+
+| Field | |
+|---|---|
+| `seat.id`, `seat.name`, `seat.label` | Stable id; the player's name; how to show them (`"Ada (AI)"` for Claude players). |
+| `seat.kind`, `seat.is_person` | `"person"` or `"ai"`. |
+| `seat.balance` | Their live balance. `settle` updates it. |
+| `seat.console`, `seat.size` | *People:* a `rich.console.Console` sized to their terminal, and `(cols, rows)`. Draw that person's **whole screen** on it, usually with `Live(console=seat.console, screen=True, auto_refresh=False)`, one `Live` per person. |
+| `seat.leaving`, `seat.gone` | Asked to leave; session vanished. |
+| `seat.remote` | *Claude players:* their `RemotePlayer` (§3.6). |
+
+#### Rules
+
+- **MUST** draw each person's screen from their own seat: their cards visible and others' hidden, their bets and chips highlighted, their own cursor, chip size and open menus. Keep per-seat UI state in its own object (High Card's `SeatUI`), apart from the table.
+- **MUST** use the same keys and the same screen as the game's `run()`, so a table plays the same alone or together.
+- **MUST** let people join and leave between rounds, and handle `"leave"` promptly. The casino releases a seat itself 15 s after a leave request (2 s if gone), and reports it as a failure.
+- **MUST** let any seated person start a round (deal, spin, come-out), and start one on its own a set time after the first bet or "ready", so nobody waits on one player.
+- **MUST** settle every round with `house.settle`. A crash loses at most the unsettled round.
+- **MUST NOT** touch `sys.stdin`, `sys.stdout`, `termios` or signals, or keep table state at module level. Several tables of the same game can run at once, in threads of one process.
+- **MUST** fit every seat's screen at 80x24 and 140x40, and redraw within 0.1 s of a key.
+- **SHOULD** keep `run()` for solo play and older casinos. `casino.shared.solo(run_shared, name, balance, table)` runs a shared game for one person on the terminal, if you'd rather not keep two front ends.
+
+#### Testing
+
+```bash
+python -m casino.table_sim <repo> --people 3 --seconds 30 --show       # random keys, a leave, a drop, a join, a resize
+python -m casino.table_sim <repo> --keys "0:right,0:enter,1:enter,1:d,wait:4,2:+join,0:-leave,close" --show
+```
+
+Each simulated person has a screen at their own size (80x24 and 140x40 by default). The report lists frames, rounds settled and balances, and fails on a crash, a seat the game didn't release, a refused settle, or a screen nobody got. `--snap DIR` saves each person's last screen.
 
 ## 4. Runtime environment
 

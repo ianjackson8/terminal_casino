@@ -10,6 +10,7 @@ import json
 import os
 import signal
 import socket
+import struct
 import subprocess
 import sys
 import threading
@@ -80,6 +81,27 @@ class HouseLink:
         r = self._call("reload")
         self.join = r.get("join")
         return r
+
+    def sit(self, table_id: str, name: str, balance: float, size) -> "SeatLink":
+        '''Sit at a shared table: a new connection that carries this seat's screen and keys.'''
+        sock = socket.create_connection(("127.0.0.1", int(self.info["port"])), timeout=10)
+        sock.sendall((json.dumps({"token": self.info["token"], "op": "sit", "session": self.session,
+                                  "table_id": table_id, "name": name, "balance": balance,
+                                  "cols": size[0], "rows": size[1]}) + "\n").encode())
+        buf = b""
+        while b"\n" not in buf:
+            chunk = sock.recv(4096)
+            if not chunk:
+                sock.close()
+                raise HouseError("the House hung up")
+            buf += chunk
+        line, rest = buf.split(b"\n", 1)
+        reply = json.loads(line)
+        if not reply.get("ok"):
+            sock.close()
+            raise HouseError(reply.get("error") or "couldn't sit down")
+        sock.settimeout(None)
+        return SeatLink(sock, rest)
 
     def close_casino(self) -> None:
         self._call("close")
@@ -154,6 +176,41 @@ class HouseLink:
                 box["reply"] = {"ok": False, "error": "the House closed"}
                 box["event"].set()
             self._pending.clear()
+
+
+class SeatLink:
+    '''A seat's stream from the House: frames of 1 byte kind + 4-byte length + payload.'''
+
+    def __init__(self, sock: socket.socket, early: bytes = b""):
+        self.sock, self.buf, self.closed = sock, bytearray(early), False
+
+    def send(self, kind: bytes, payload: bytes) -> None:
+        self.sock.sendall(kind + struct.pack(">I", len(payload)) + payload)
+
+    def frames(self) -> list:
+        '''Whatever whole frames have arrived (call when the socket is readable).'''
+        try:
+            data = self.sock.recv(1 << 16)
+        except OSError:
+            data = b""
+        if not data:
+            self.closed = True
+        self.buf += data
+        out = []
+        while len(self.buf) >= 5:
+            n = struct.unpack(">I", self.buf[1:5])[0]
+            if len(self.buf) < 5 + n:
+                break
+            out.append((bytes(self.buf[:1]), bytes(self.buf[5:5 + n])))
+            del self.buf[:5 + n]
+        return out
+
+    def close(self) -> None:
+        try:
+            self.sock.shutdown(socket.SHUT_RDWR)
+        except OSError:
+            pass
+        self.sock.close()
 
 
 def interrupt_self() -> None:

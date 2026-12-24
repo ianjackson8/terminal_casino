@@ -260,8 +260,10 @@ def run(module, key: str, table_cfg: Optional[dict], people: int, sizes: List[tu
         print(f"  {s.label:<12} Claude player  settled {sum(1 for r in house.ledger if r.get('id') == s.id):<3} "
               f"→ ${s.balance:,.2f}", file=out)
     if sim is not None:              # shared tables seat Claude players with "join" events, not seat_changes()
+        short = seconds < LONG_RUN_S
         lines = [ln for ln in sim.report().strip().splitlines()
-                 if "seat_changes() was never called" not in ln and not ln.strip().endswith("problem(s)")]
+                 if "seat_changes() was never called" not in ln and not ln.strip().endswith("problem(s)")
+                 and not (short and "nothing was ever settled" in ln)]
         print("  " + "\n  ".join(lines), file=out)
         for p in sim.problems:
             if "seat_changes() was never called" in p:

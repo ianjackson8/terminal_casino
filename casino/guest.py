@@ -6,7 +6,8 @@ The guest client: a friend plays at the host's table from their own terminal.
     python main.py --join 192.168.1.20 K7P-Q2M # ...with the join code from the host's lobby
 
 It talks to the host casino's guest listener (casino/table_server.py, start_guests): sign in with the
-join code, a name and (if the profile has one) a PIN; pick a table; the host approves; then play.
+join code, a name and (if the profile has one) a PIN; pick a table (the join code is the invitation, so no
+approval); then play.
 The table is drawn by the game's own render_view (GAME_SPEC §3.9) when this computer has the same
 version of the game as the host, otherwise by a generic view. Nothing here runs game logic.
 
@@ -465,7 +466,7 @@ class Client:
             self.renderer_note = f"generic view: you have {t['game']} {mine}, the host has {t.get('game_version')}"
         else:
             self.renderer_note = "generic view"
-        self.add_log(f"Asked to join [bold]{t['label']}[/]. {self.hello.get('host')} approves every join.")
+        self.add_log(f"Joined [bold]{t['label']}[/]. You're dealt in when {self.hello.get('host')} sits down there.")
 
     def option_key(self, k: str) -> None:
         n = len(self.options)
@@ -607,7 +608,7 @@ class Client:
             return self.lobby_panel(h)
         if self.status in ("pending", "approved") or self.view is None:
             text = {"pending": f"Waiting for {self.hello.get('host')} to let you sit down…",
-                    "approved": f"Approved. You're dealt in when {self.hello.get('host')} sits down at the table.",
+                    "approved": f"You're in. You're dealt in when {self.hello.get('host')} sits down at the table.",
                     "seated": "Seated. You're dealt in from the next round…"}.get(self.status, "")
             return Panel(Text(text, "grey70", justify="center"), height=h, border_style="grey35")
         view = dict(self.view)

@@ -667,7 +667,9 @@ class TableServer:
                 raise ValueError(f"{table.label} needs at least ${table.min_bet:,.2f}; you have "
                                  f"${agent.profile.balance:,.2f}. Try loan_shark('offer').")
             agent.table_id, agent.refused = table_id, False
-            auto = self.settings.get("auto_approve_agents") and not agent.new
+            # friends already gave the join code, so they sit straight down; AI players ask unless the host
+            # turned on auto-approve for returning ones
+            auto = agent.kind == "person" or (self.settings.get("auto_approve_agents") and not agent.new)
             agent.status = "approved" if auto else "pending"
             if auto and self.remote is not None and self.host_table is not None and self.host_table.id == table_id:
                 self._seat(agent)
@@ -675,8 +677,12 @@ class TableServer:
         if agent.status == "pending":
             self.log(f"[magenta]{agent.label}[/] wants to join you at {table.label}.")
             self.wake()
-        return {"status": agent.status, "table": table.label,
-                "note": "The host approves every join. Call wait_for_turn() to hear back."}
+        elif agent.kind == "person":
+            self.log(f"[cyan]{agent.label}[/] is waiting for you at {table.label}.")
+            self.wake()
+        note = ("The host approves every join. Call wait_for_turn() to hear back." if agent.status == "pending"
+                else f"You'll be dealt in when {self.host} sits down at {table.label}.")
+        return {"status": agent.status, "table": table.label, "note": note}
 
     def op_wait_for_turn(self, agent: Agent, timeout: float = WAIT_MAX, seen: Optional[int] = None) -> dict:
         '''`seen` (people's clients): the last view_seq they drew. A newer remote.update view returns at once

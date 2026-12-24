@@ -153,7 +153,7 @@ Friends can play at your table from their own computers on your home network, wi
 python main.py --join 192.168.1.20 K7P-Q2M
 ```
 
-They sign in (with an optional PIN, so nobody else can play as them), pick a table, and you approve them. Each game draws their screen itself, showing only what their seat can see: their own hole cards at Hold'em, their own tiles in Mahjong (in their own choice of tile script), and the dealer's hole card face down at Blackjack. Between turns their screen follows the table. They get a 90-second turn clock, a bet builder at the shared tables, and chat. A dropped connection keeps their seat until they're back. With the setting off, `python main.py --join` still works from another terminal on your computer. See [docs/MULTIPLAYER.md §9](docs/MULTIPLAYER.md#9-friends-at-the-table-14).
+They sign in (with an optional PIN, so nobody else can play as them), and pick a table. The join code is their invitation, so there's no approval step. Each game draws their screen itself, showing only what their seat can see: their own hole cards at Hold'em, their own tiles in Mahjong (in their own choice of tile script), and the dealer's hole card face down at Blackjack. Between turns their screen follows the table. They get a 90-second turn clock, a bet builder at the shared tables, and chat. A dropped connection keeps their seat until they're back. With the setting off, `python main.py --join` still works from another terminal on your computer. See [docs/MULTIPLAYER.md §9](docs/MULTIPLAYER.md#9-friends-at-the-table-14).
 
 ### Stats
 

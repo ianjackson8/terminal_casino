@@ -222,7 +222,7 @@ Join 192.168.1.20 · code K7P-Q2M
 
 - With **Friends on network** off (the default), the listener is on 127.0.0.1 only: friends can join from another terminal on your computer. Turn it on in Settings (G) to open it to your home network. The port is 47100 by default, and **Network port** changes it.
 - The code changes every time the casino starts. Five wrong codes or PINs from one address lock it out for five minutes.
-- You approve every join, as for Claude. Friends show in **cyan** without "(AI)", and Claude players in magenta.
+- Friends don't wait for approval: the join code is the invitation, so they sit straight down at any table with a free seat (Claude players still ask). Friends show in **cyan** without "(AI)", and Claude players in magenta.
 - Traffic isn't encrypted. Use it on a network you trust, such as your home Wi-Fi, not public Wi-Fi.
 - The first time, macOS may ask whether Python can accept incoming connections. Allow it.
 
@@ -234,7 +234,7 @@ python main.py --join                          # the host is this computer
 ```
 
 1. **Sign in:** a name, and their PIN if that profile has one. A new profile gets the house buy-in and can set an optional 4-digit PIN, so nobody else on the network can play as them. Names in use, the host's own profile and AI profiles are refused.
-2. **Pick a table** from the list of tables that take remote players. The host approves.
+2. **Pick a table** from the list of tables that take remote players. There's no approval step: they're dealt in when the host sits down there.
 3. **Play.** The table fills the screen, drawn by the game itself when the friend has the same version of the game as the host (GAME_SPEC §3.9). Otherwise a generic view draws the same information. Below it sits the move bar:
    - **Decisions:** keys 1–9, or ← → and ↵. Amounts are typed, and a countdown shows. Friends get their own turn clock (**Friends' turn clock** in Settings, 90 s by default).
    - **Betting windows** (Roulette, Craps, Baccarat): keys 1–9 pick one of the game's example bets. Edit its numbers and amount (`17 / 5`), ↵ adds it, ⌫ takes the last one back, and Space says you're done.

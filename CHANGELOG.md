@@ -12,7 +12,7 @@ versioned on its own (see the table under each release); `docs/GAME_SPEC.md` has
   shows the address and a join code that changes every time the casino starts. Without the setting,
   `--join` works from another terminal on the same computer.
 - **Safe enough for a home network:** an optional 4-digit PIN per profile; wrong codes or PINs lock an
-  address out for five minutes; the host approves every join. It isn't encrypted, so don't use it on
+  address out for five minutes. The join code is the invitation: friends sit straight down, no approval. It isn't encrypted, so don't use it on
   public Wi-Fi.
 - **The friend's screen** is drawn by the game itself from what their seat can see, in their own game
   options (e.g. Mahjong tile script). Between turns it follows the table. A generic view covers any game

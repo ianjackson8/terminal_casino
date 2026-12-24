@@ -489,9 +489,10 @@ Key names are the casino's own: `"up"` `"down"` `"left"` `"right"` `"enter"` `"e
 |---|---|
 | `house.next_event(timeout=0.1)` | The next event, or `None` after `timeout` seconds. |
 | `house.seats` / `house.people` | Everyone seated / the people (not Claude players). |
-| `house.settle(seat, net, note="")` | One round's result for one seat. **Raises `ValueError`** if `net` would take more than `seat.balance`: check before you take a bet. |
+| `house.settle(seat, net, note="")` | One round's result for one seat. **Raises `ValueError`** if `net` would take more than `seat.balance`: check before you take a bet. Settling a seat you've already released still reaches their wallet: release a vanished (`gone`) seat at once, then settle its hand when the round resolves. |
 | `house.award(seat, ids)` | Game trophies (§3.8). |
 | `house.release(seat, reason="")` | The seat stands up: a person's session goes back to the lobby. |
+| `house.hold(seat, held=True)` | This seat has a round in play (a hand the dealer hasn't finished). After a leave request the casino then waits up to 10 minutes, not 15 s, for you to settle and release it. Release clears the hold. |
 | `house.remote` | A `RemoteTable` (§3.6) for the Claude players: `ask`, `open_betting`, `event`, `say`, exactly as in 1.x. Claude players also arrive as `"join"` events with `seat.kind == "ai"` and `seat.remote` set. |
 | `house.say(text, seat=None)` / `house.messages()` | Table chat. |
 | `house.closing` | True once the casino has asked the table to close. |

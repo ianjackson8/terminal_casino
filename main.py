@@ -345,16 +345,16 @@ def lobby_options(lobby, rebuy: bool, autosave: bool, in_debt: bool = False) -> 
     return options
 
 
-def approve_joins(ui, server: TableServer) -> None:
-    '''Ask the host about each player (AI or a friend) waiting to sit down.'''
-    for agent in server.pending():
-        who = "a new player" if agent.new else f"back again with {money(agent.profile.balance)}"
-        colour = "magenta" if agent.kind == "ai" else "cyan"
-        answer = ui.choose(f"[bold {colour}]{esc(agent.label)}[/] — {who} — wants to join you at "
-                           f"[bold]{esc(server.table_name(agent.table_id))}[/].",
+def approve_joins(ui, house: HouseLink) -> None:
+    '''Ask the host about each Claude player waiting to sit down (friends never wait: the code is the invite).'''
+    for agent in list(house.pending):
+        who = "a new player" if agent["new"] else f"back again with {money(agent['balance'])}"
+        answer = ui.choose(f"[bold magenta]{esc(agent['label'])}[/] — {who} — wants to join "
+                           f"[bold]{esc(agent['table'])}[/].",
                            [("y", "y", "Let them sit"), (("n", "esc"), "n", "Not now")])
-        server.approve(agent, answer == "y")
-        ui.log(f"[{colour}]{esc(agent.label)}[/] " + ("can sit down with you." if answer == "y" else "was turned away."))
+        house.approve(agent["id"], answer == "y")
+        house.pending = [p for p in house.pending if p["id"] != agent["id"]]
+        ui.log(f"[magenta]{esc(agent['label'])}[/] " + ("can sit down." if answer == "y" else "was turned away."))
 
 
 def lobby_loop(ui, all_plugins: list, settings: dict, store: ProfileStore, player: Player,
@@ -383,12 +383,12 @@ def lobby_loop(ui, all_plugins: list, settings: dict, store: ProfileStore, playe
             save_player(ui, store, player, quiet=True)
         rebuy = can_rebuy(player, tables, settings)
         in_debt = player.profile.loan is not None and player.balance > 0
-        if server is not None and server.pending():
-            approve_joins(ui, server)
+        if house is not None and not friend and house.pending:
+            approve_joins(ui, house)
             continue
         action = ui.choose("[bold red]Out of chips[/]" if rebuy else "[bold]Lobby[/]",
                            lobby_options(lobby, rebuy, autosave, in_debt),
-                           wake=(lambda: bool(server.pending())) if server is not None else None)
+                           wake=(lambda: bool(house.pending)) if house is not None and not friend else None)
         if action == WAKE:
             continue
 
@@ -507,7 +507,7 @@ def show_players(ui, house: HouseLink = None, friend: bool = False) -> None:
             for p in house.others():
                 where = p.get("where") or ""
                 people.append((p["name"], None, where if p.get("online", True) else where + " · offline"))
-        return people + (ui.agents() if getattr(ui, "agents", None) else [])
+        return people + ([tuple(a) for a in house.agents] if house is not None else [])
     ui.ai_players = players
     ui.guest_line = (lambda: house.join) if house is not None and not friend else None
     if house is not None:
@@ -590,8 +590,10 @@ def main() -> None:
             announce_friends(ui, house)
         player = sign_in(ui, store, settings, house, friend)
         ui.player = player
-        if not friend:
-            server = start_table_server(ui, store, settings, player)
+        if house is not None:      # a hand finished after this player's session dropped: book it now
+            house.on_settle = lambda net, note: (setattr(player, "balance", max(0.0, player.balance + net)),
+                                                 setattr(player, "dirty", True),
+                                                 ui.log(f"[grey62]A round you left settled: {net:+,.2f}[/]"))
         lobby_loop(ui, all_plugins, settings, store, player, server, house, friend)
     except (KeyboardInterrupt, EOFError):
         if player is not None and settings.get("autosave", True) and player.dirty:

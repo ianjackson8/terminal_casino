@@ -37,7 +37,8 @@ from rich.console import Console
 from casino.keys import decode
 from casino.remote import RemotePlayer, RemoteTable
 
-LEAVE_GRACE_S = 15.0        # after a leave request, the game has this long to release the seat
+LEAVE_GRACE_S = 15.0        # after a leave request, the game has this long to release the seat...
+HOLD_MAX_S = 600.0          # ...unless it holds the seat for a round in play (house.hold), up to this long
 
 
 class Event:
@@ -86,6 +87,8 @@ class Seat:
         self.gone = False             # their session vanished: settle what you can, release now
         self.released = False
         self.released_at: Optional[float] = None
+        self.held = False             # the game holds the seat: a round in play, released when it ends
+        self.held_ever = False
         self.remote = remote
         self._out = send
         self._lock = threading.Lock()
@@ -136,6 +139,7 @@ class SharedHouse:
         self._chat: List[tuple] = []
         self._closing = False
         self._on_settle = on_settle or (lambda seat, net, note: None)
+        self._on_late = lambda seat, net, note: None   # set by the House: book a settle nobody can receive
         self.ledger: List[dict] = []         # every settle, for checks and table_sim
 
     # ---- for the game ----
@@ -159,8 +163,15 @@ class SharedHouse:
     def closing(self) -> bool:
         return self._closing
 
+    def hold(self, seat: Seat, held: bool = True) -> None:
+        '''This seat has a round in play: after a leave request, the game will settle and release it when the
+        round ends, so the casino doesn't release it after LEAVE_GRACE_S (it waits up to HOLD_MAX_S).'''
+        seat.held = bool(held)
+        seat.held_ever = seat.held_ever or seat.held
+
     def settle(self, seat: Seat, net: float, note: str = "") -> None:
-        '''One round's result for a seat. The casino refuses to take more than the seat has.'''
+        '''One round's result for a seat. The casino refuses to take more than the seat has. Settling a seat
+        after releasing it (a vanished session's hand, finished after the dealer plays) still reaches their wallet.'''
         net = round(float(net), 2)
         if net < -seat.balance - 1e-9:
             self.log(f"{self.label}: refused to settle {seat.name} {net:+.2f}: only ${seat.balance:.2f}")
@@ -168,7 +179,12 @@ class SharedHouse:
         seat.balance = round(seat.balance + net, 2)
         self.ledger.append({"seat": seat.name, "id": seat.id, "net": net, "balance": seat.balance, "note": note, "t": time.time()})
         if seat.remote is not None:
-            self.remote.settle(seat.remote.id, net, note)
+            if any(p.id == seat.remote.id for p in self.remote.players):
+                self.remote.settle(seat.remote.id, net, note)
+            else:
+                self._on_late(seat, net, note)
+        elif seat.gone or seat.released:
+            self._on_late(seat, net, note)        # nobody's listening on this seat: the casino books it
         else:
             seat._send("j", json.dumps({"settle": net, "note": note, "balance": seat.balance}).encode())
         self._on_settle(seat, net, note)
@@ -185,9 +201,9 @@ class SharedHouse:
         with self._lock:
             if seat.released:
                 return
-            seat.released, seat.released_at = True, time.monotonic()
+            seat.released, seat.released_at, seat.held = True, time.monotonic(), False
         if seat.remote is not None:
-            self.remote.remove_player(seat.remote.id)
+            self.remote.unseat_now(seat.remote.id)
         else:
             if seat.console is not None:
                 seat.console.file.flush()
@@ -214,8 +230,7 @@ class SharedHouse:
         return seat
 
     def add_ai(self, player: RemotePlayer, already_added: bool = False) -> Seat:
-        if not already_added:
-            self.remote.add_player(player)
+        self.remote.seat_now(player)                 # ask() works for them straight away
         seat = Seat(player.id, player.name, "ai", player.balance, remote=player)
         with self._lock:
             self._seats[seat.id] = seat
@@ -241,6 +256,11 @@ class SharedHouse:
     def close(self) -> None:
         self._closing = True
         self._events.put(Event("close"))
+
+    def seat_of(self, seat_id: str) -> Optional[Seat]:
+        with self._lock:
+            seat = self._seats.get(seat_id)
+            return seat if seat is not None and not seat.released else None
 
     def unreleased(self) -> List[Seat]:
         with self._lock:
@@ -289,7 +309,8 @@ class SharedTable:
             for seat in seats:
                 if seat.leaving:
                     asked.setdefault(seat.id, now)
-                    if now - asked[seat.id] > (2.0 if seat.gone else LEAVE_GRACE_S):
+                    limit = HOLD_MAX_S if seat.held else (2.0 if seat.gone else LEAVE_GRACE_S)
+                    if now - asked[seat.id] > limit:
                         self.log(f"{self.table.label}: the game didn't release {seat.name}; releasing them")
                         self.house.release(seat, "left the table")
             if not seats and not self.house.closing:

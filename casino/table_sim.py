@@ -31,7 +31,7 @@ from pathlib import Path
 from typing import Dict, List, Optional
 
 from casino.remote_sim import SimBackend, _load, _table
-from casino.shared import LEAVE_GRACE_S, SharedTable
+from casino.shared import HOLD_MAX_S, LEAVE_GRACE_S, SharedTable
 
 try:
     import pyte
@@ -53,6 +53,7 @@ class Person:
         self.left_at: Optional[float] = None
         self.released_at: Optional[float] = None
         self.balance = balance
+        self.held = False                   # the game held this seat at some point after it asked to leave
         self.screen = pyte.Screen(*size) if pyte else None
         if self.screen is not None:
             self.screen.set_mode(pyte.modes.LNM)     # a tty turns \n into \r\n (ONLCR); so does this screen
@@ -123,6 +124,14 @@ def run(module, key: str, table_cfg: Optional[dict], people: int, sizes: List[tu
     table = _Table(key, meta, table_cfg)
     st = SharedTable(_Plugin(module, key), table, log=log.append, on_end=lambda _st: ended.set())
     house = st.house
+
+    def late(seat, net, note):           # a settle after release (a vanished session): the casino books it
+        for p in crowd:
+            if p.seat is seat:
+                with p.lock:
+                    p.balance = seat.balance
+                    p.messages.append({"settle": net, "note": note, "late": True})
+    house._on_late = late
     names = ["Bea", "Cy", "Dee", "Eli", "Fay", "Gus", "Hal", "Ivy"]       # apart from remote_sim's Claude names
     crowd = [Person(i, names[i % len(names)] + ("" if i < len(names) else str(i)), sizes[i % len(sizes)], balance)
              for i in range(max(people + 1, 4))]
@@ -230,7 +239,7 @@ def run(module, key: str, table_cfg: Optional[dict], people: int, sizes: List[tu
         if p.balance < -1e-9:
             problems.append(f"{p.name}'s balance went negative: {p.balance:.2f}")
         if p.left_at and p.released_at:
-            limit = 2.5 if p.seat.gone else LEAVE_GRACE_S
+            limit = HOLD_MAX_S if p.seat.held_ever else 2.5 if p.seat.gone else LEAVE_GRACE_S
             if p.released_at - p.left_at > limit:
                 problems.append(f"{p.name} waited {p.released_at - p.left_at:.1f}s to be released after leaving")
     if any(row["balance"] < -1e-9 for row in house.ledger):

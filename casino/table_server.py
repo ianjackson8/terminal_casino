@@ -89,6 +89,10 @@ class Agent:
         self.last_chat = 0.0
         self.rp: Optional[RemotePlayer] = None
         self.latest_view: Optional[dict] = None     # newest remote.update view (§3.9)
+        # 2.0: seated at a shared table in the House (§3.10): its RemoteTable, its Table, and how to stand up
+        self.remote: Optional[RemoteTable] = None
+        self.table_obj = None
+        self.leave_hook: Optional[Callable[[], None]] = None
 
     @property
     def name(self) -> str:
@@ -107,6 +111,9 @@ class TableServer:
         self.host = ""                                   # the human's name
         self.host_table = None                           # the Table the human is sitting at, if any
         self.remote: Optional[RemoteTable] = None
+        # 2.0: the House seats AI players at shared tables: shared_hook(agent, table) seats them and returns
+        # (RemoteTable, leave function); raises ValueError if the table is full
+        self.shared_hook: Optional[Callable] = None
         self.agents: Dict[str, Agent] = {}
         self.lock = threading.RLock()
         self.cond = threading.Condition(self.lock)
@@ -371,10 +378,10 @@ class TableServer:
     def op_bye(self, agent: Agent) -> dict:
         '''A friend closes their client: stand up (after the round, if seated) and sign out.'''
         with self.cond:
-            seated = agent.status == "seated" and self.remote is not None
+            seated = agent.status == "seated" and self._r(agent) is not None
             if seated:
                 agent.leaving = True
-                self.remote.remove_player(agent.id)
+                self._stand(agent)
             self._save(agent)
             if not seated:
                 self.agents.pop(agent.id, None)
@@ -420,9 +427,14 @@ class TableServer:
                 return
             if yes:
                 agent.status = "approved"
-                agent.events.append(f"{self.host} let you sit down. You're dealt in when they sit at the table.")
-                if self.remote is not None and self.host_table is not None and self.host_table.id == agent.table_id:
-                    self._seat(agent)
+                table = next((t for t in self.tables() if t.id == agent.table_id), None)
+                if table is not None and self._shared(table):
+                    agent.events.append(f"{self.host} let you sit down.")
+                    self._seat_shared(agent, table)
+                else:
+                    agent.events.append(f"{self.host} let you sit down. You're dealt in when they sit at the table.")
+                    if self.remote is not None and self.host_table is not None and self.host_table.id == agent.table_id:
+                        self._seat(agent)
             else:
                 agent.status, agent.table_id, agent.refused = "lobby", None, True
             self.cond.notify_all()
@@ -495,6 +507,7 @@ class TableServer:
             if kind == "leave":
                 a.status, a.rp = "lobby", None
                 a.table_id, a.leaving = None, False
+                a.remote, a.table_obj, a.leave_hook = None, None, None
                 a.events.append("You left the table.")
                 self.log(f"[{'magenta' if a.kind == 'ai' else 'cyan'}]{esc_markup(a.label)}[/] left the table.")
                 self._save(a)
@@ -533,7 +546,7 @@ class TableServer:
                 return
             before = a.profile.balance
             a.profile.balance = player.balance
-            table = self.host_table
+            table = a.table_obj or self.host_table
             if table is not None:
                 a.profile.record(table.label, before, player.balance, max(0.0, time.time() - self._seated_at),
                                  game=table.plugin.name)
@@ -557,7 +570,7 @@ class TableServer:
         from casino import achievements
         with self.cond:
             a = self._agent(player)
-            table = self.host_table
+            table = (a.table_obj if a is not None else None) or self.host_table
             if a is None or table is None:
                 return
             for t in achievements.award_game(a.profile, table.plugin, ids):
@@ -636,7 +649,7 @@ class TableServer:
         out = []
         with self.lock:
             for t in self.tables():
-                seats = t.seats_for_ai
+                seats = self._seats(t)
                 if seats <= 0:
                     continue
                 taken = sum(1 for a in self.agents.values()
@@ -645,10 +658,17 @@ class TableServer:
                             "game_version": t.plugin.version, "name": t.name, "label": t.label,
                             "limits": bet_range(t, money),
                             "min_bet": t.min_bet, "max_bet": t.max_bet, "rules": rules_summary(t),
-                            "mode": t.plugin.multiplayer.get("mode"), "seats": seats,
+                            "mode": "shared" if self._shared(t) else (t.plugin.multiplayer or {}).get("mode"),
+                            "seats": seats,
                             "seats_free": max(0, seats - taken), "turn_seconds": t.turn_seconds,
-                            "host_seated": self.host_table is not None and self.host_table.id == t.id})
+                            "host_seated": self.host_table is not None and self.host_table.id == t.id,
+                            "starts": "now" if self._shared(t) else "when the host sits down"})
         return out
+
+    def _seats(self, table) -> int:
+        if self._shared(table):
+            return int(table.plugin.shared.get("max_seats") or 1) - 1    # leave a seat for a person
+        return table.seats_for_ai
 
     def op_join(self, agent: Agent, table_id: str) -> dict:
         with self.cond:
@@ -657,11 +677,11 @@ class TableServer:
             if agent.status == "seated":
                 raise ValueError("you're seated at another table; leave() first")
             table = next((t for t in self.tables() if t.id == table_id), None)
-            if table is None or table.seats_for_ai <= 0:
+            if table is None or self._seats(table) <= 0:
                 raise ValueError(f"no table {table_id!r} takes remote players; see list_tables()")
             taken = sum(1 for a in self.agents.values()
                         if a.table_id == table_id and a.status in ("pending", "approved", "seated") and a is not agent)
-            if taken >= table.seats_for_ai:
+            if not self._shared(table) and taken >= table.seats_for_ai:
                 raise ValueError(f"{table.label} is full")
             if agent.profile.balance < table.min_bet:
                 raise ValueError(f"{table.label} needs at least ${table.min_bet:,.2f}; you have "
@@ -671,7 +691,11 @@ class TableServer:
             # turned on auto-approve for returning ones
             auto = agent.kind == "person" or (self.settings.get("auto_approve_agents") and not agent.new)
             agent.status = "approved" if auto else "pending"
-            if auto and self.remote is not None and self.host_table is not None and self.host_table.id == table_id:
+            if auto and self._shared(table):
+                self._seat_shared(agent, table)
+                if agent.status != "seated":
+                    raise ValueError(next(iter(reversed(agent.events)), "couldn't sit down"))
+            elif auto and self.remote is not None and self.host_table is not None and self.host_table.id == table_id:
                 self._seat(agent)
             self.cond.notify_all()
         if agent.status == "pending":
@@ -681,6 +705,7 @@ class TableServer:
             self.log(f"[cyan]{agent.label}[/] is waiting for you at {table.label}.")
             self.wake()
         note = ("The host approves every join. Call wait_for_turn() to hear back." if agent.status == "pending"
+                else "Seated. Call wait_for_turn()." if agent.status == "seated"
                 else f"You'll be dealt in when {self.host} sits down at {table.label}.")
         return {"status": agent.status, "table": table.label, "note": note}
 
@@ -728,9 +753,10 @@ class TableServer:
         if agent.results:
             r = agent.results.popleft()
             return {"status": "result", **r, "since": self._since(agent)}
-        if agent.status != "seated" or self.remote is None:
+        r = self._r(agent)
+        if agent.status != "seated" or r is None:
             return None
-        ticket = self.remote.ticket_for(agent.id)
+        ticket = r.ticket_for(agent.id)
         if ticket is not None and agent.kind == "person" and id(ticket) in agent.shown:
             ticket = None                                # a person's client keeps it; don't resend
         if ticket is not None:
@@ -738,7 +764,7 @@ class TableServer:
                 agent.shown.add(id(ticket))
             return {"status": "your_turn", "view": self._view(agent, ticket.view), "options": ticket.options,
                     "seconds_left": round(ticket.seconds_left, 1), "since": self._since(agent)}
-        window = self.remote.window
+        window = r.window
         if window is not None and agent.kind == "person" and id(window) in agent.shown:
             window = None
         if window is not None and agent.id in window.bets and not window.ready(agent.id):
@@ -750,7 +776,8 @@ class TableServer:
         return None
 
     def op_act(self, agent: Agent, action: str, amount: Optional[float] = None) -> dict:
-        ticket = self.remote.ticket_for(agent.id) if self.remote is not None else None
+        r = self._r(agent)
+        ticket = r.ticket_for(agent.id) if r is not None else None
         if ticket is None:
             raise ValueError("it isn't your turn; call wait_for_turn()")
         answer = {"action": action} if amount is None else {"action": action, "amount": amount}
@@ -762,7 +789,8 @@ class TableServer:
         return {"accepted": True}
 
     def op_place_bets(self, agent: Agent, bets: list, done: bool = True) -> dict:
-        window = self.remote.window if self.remote is not None else None
+        r = self._r(agent)
+        window = r.window if r is not None else None
         if window is None:
             raise ValueError("betting isn't open; call wait_for_turn()")
         err = window.submit(agent.id, bets, done=bool(done))
@@ -781,8 +809,8 @@ class TableServer:
             raise ValueError(f"one message every {CHAT_GAP:.0f} seconds")
         agent.last_chat = now
         with self.cond:
-            if agent.status == "seated" and self.remote is not None:
-                self.remote.say(agent.id, text)
+            if agent.status == "seated" and self._r(agent) is not None:
+                self._r(agent).say(agent.id, text)
             else:
                 self.log(f"[magenta]{agent.label}:[/] {text}")
             for other in self.agents.values():
@@ -793,9 +821,9 @@ class TableServer:
 
     def op_leave(self, agent: Agent) -> dict:
         with self.cond:
-            if agent.status == "seated" and self.remote is not None:
+            if agent.status == "seated" and self._r(agent) is not None:
                 agent.leaving = True
-                self.remote.remove_player(agent.id)
+                self._stand(agent)
                 return {"status": "leaving", "note": "You'll stand up at the end of the round."}
             if agent.status in ("pending", "approved"):
                 self.log(f"[magenta]{agent.label}[/] gave up their seat.")
@@ -842,15 +870,42 @@ class TableServer:
 
     # == helpers ==
 
+    def _r(self, agent: Agent) -> Optional[RemoteTable]:
+        '''The RemoteTable this agent plays at: their shared table's (2.0), or the host's table's.'''
+        return agent.remote if agent.remote is not None else self.remote
+
+    def _shared(self, table) -> bool:
+        return bool(self.shared_hook is not None and getattr(table.plugin, "shared", None))
+
+    def _seat_shared(self, agent: Agent, table) -> None:
+        '''Seat an approved agent at a shared table in the House, which starts it if nobody's there yet.'''
+        agent.rp = RemotePlayer(agent.id, agent.name, agent.profile.balance, kind=agent.kind)
+        # seated before the game hears of them: it may stand them up at once (we hold the lock, so its
+        # on_seat("leave") lands after this)
+        agent.status, agent.table_obj = "seated", table
+        agent.events.append(f"Seated at {table.label}. You're dealt in from the next round.")
+        self._seated_at = time.time()
+        try:
+            agent.remote, agent.leave_hook = self.shared_hook(agent, table)
+        except ValueError as err:
+            agent.rp, agent.status, agent.table_id, agent.table_obj = None, "lobby", None, None
+            agent.events.append(f"Couldn't sit down: {err}")
+
     def _view(self, agent: Agent, view: dict) -> dict:
         out = dict(view)
         bal = agent.rp.balance if agent.rp is not None else agent.profile.balance
         out["you"] = {"name": agent.name, "label": agent.label, "balance": bal}
         return out
 
+    def _stand(self, agent: Agent) -> None:
+        if agent.leave_hook is not None:
+            agent.leave_hook()                 # shared table: the game settles and releases them
+        else:
+            self._r(agent).remove_player(agent.id)
+
     def _open_for(self, agent: Agent) -> dict:
         '''For people's clients: is a turn or a betting window still open for them (so a stale one is cleared)?'''
-        r = self.remote
+        r = self._r(agent)
         window = r.window if r is not None else None
         return {"turn_open": r is not None and r.ticket_for(agent.id) is not None,
                 "betting_open": window is not None and agent.id in window.bets and not window.ready(agent.id)}

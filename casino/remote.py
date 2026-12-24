@@ -286,6 +286,27 @@ class RemoteTable:
         with self._lock:
             self._changes.append(("join", player))
 
+    def seat_now(self, player: RemotePlayer) -> None:
+        '''Seat a player at once (shared tables, §3.10: they arrive as a "join" event, not via seat_changes).'''
+        with self._lock:
+            self._changes = deque((k, p) for k, p in self._changes if p.id != player.id)
+            if player in self._players:
+                return
+            self._players.append(player)
+        self._notify("on_seat", "join", player)
+
+    def unseat_now(self, player_id: str) -> None:
+        '''Stand a player up at once (shared tables: the game released their seat).'''
+        with self._lock:
+            self._changes = deque((k, p) for k, p in self._changes if p.id != player_id)
+            player = next((p for p in self._players if p.id == player_id), None)
+            if player is None:
+                return
+            self._players.remove(player)
+            self._tickets.pop(player_id, None)
+            self._leaving.discard(player_id)
+        self._notify("on_seat", "leave", player)
+
     def remove_player(self, player_id: str) -> None:
         '''Stand a player up at the next round boundary.'''
         with self._lock:

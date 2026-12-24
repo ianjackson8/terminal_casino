@@ -48,6 +48,9 @@ class HouseLink:
     def __init__(self, info: dict, role: str, session: Optional[str] = None):
         self.info, self.role = info, role
         self.people: List[dict] = []
+        self.agents: List[list] = []             # Claude players: [label, balance, where]
+        self.pending: List[dict] = []            # joins waiting for the host's OK
+        self.on_settle: Callable[[float, str], None] = lambda net, note: None
         self.join: Optional[str] = None
         self.code: Optional[str] = None
         self.on_change: Callable[[], None] = lambda: None
@@ -103,6 +106,9 @@ class HouseLink:
         sock.settimeout(None)
         return SeatLink(sock, rest)
 
+    def approve(self, player_id: str, yes: bool) -> None:
+        self._try("approve", args={"id": player_id, "yes": yes})
+
     def close_casino(self) -> None:
         self._call("close")
 
@@ -145,6 +151,10 @@ class HouseLink:
     def _take(self, result: dict) -> None:
         if "people" in result:
             self.people = result["people"]
+        if "agents" in result:
+            self.agents = result["agents"]
+        if "pending" in result:
+            self.pending = result["pending"]
         if "join" in result:
             self.join = result["join"]
         if "code" in result:
@@ -159,8 +169,10 @@ class HouseLink:
             if "event" in msg:
                 try:
                     if msg["event"] == "who":
-                        self.people = msg.get("people") or []
+                        self._take(msg)
                         self.on_change()
+                    elif msg["event"] == "settle":
+                        self.on_settle(float(msg.get("net") or 0), str(msg.get("note") or ""))
                     elif msg["event"] == "closing":
                         self.on_closing()
                 except Exception:           # never let the UI's callback stop us hearing from the House

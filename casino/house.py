@@ -37,6 +37,19 @@ from typing import Callable, Dict, List, Optional
 
 from casino.shared import SharedTable
 
+
+class _LiveSettings:
+    '''game_settings.json, read fresh on every lookup (the host may change it in Settings).'''
+
+    def __init__(self, load: Callable[[], dict]):
+        self._load = load
+
+    def get(self, key, default=None):
+        return self._load().get(key, default)
+
+    def __getitem__(self, key):
+        return self._load()[key]
+
 GUEST_PORT = 47100
 JOIN_ALPHABET = "ACDEFGHJKMNPQRTUVWXY34679"     # no look-alikes (0/O, 1/I/L, 2/Z, 5/S, 8/B)
 MAX_FAILS, LOCKOUT_S = 5, 300.0
@@ -44,6 +57,11 @@ RESUME_S = 120.0            # a dropped friend's session waits this long for the
 CLOSE_GRACE_S = 10.0        # closing: sessions get this long to save before they're killed
 AUTO_IDLE_S = 3.0           # --auto: exit once nobody has been here for this long
 AUTO_FIRST_S = 60.0         # --auto: ...or if nobody arrives at all
+
+
+def _plain(markup: str) -> str:
+    import re
+    return re.sub(r"\[/?[a-z0-9 #_]*\]", "", str(markup))
 
 
 def new_join_code() -> str:
@@ -165,6 +183,7 @@ class House:
         threading.Thread(target=self._control.serve_forever, daemon=True).start()
         self.start_guests()
         self.run_dir.mkdir(parents=True, exist_ok=True)
+        self.start_ai()
         path = self.run_dir / "house.json"
         tmp = path.with_suffix(".tmp")
         tmp.write_text(json.dumps({"pid": os.getpid(), "port": port, "token": self.token}))
@@ -197,6 +216,29 @@ class House:
         threading.Thread(target=srv.serve_forever, daemon=True).start()
         self._guests, self.guest_addr = srv, (host, port)
         return self.shown_addr()
+
+    def start_ai(self) -> None:
+        '''Claude players (casino_mcp.py) join through the table server, now in the House so they can sit at
+        any shared table, with or without the host.'''
+        from casino.profiles import ProfileStore
+        from casino.table_server import TableServer
+        self.store = ProfileStore(self.root / "profiles")
+        self.ai = TableServer(self.store, _LiveSettings(self.settings), tables=self.tables, run_dir=self.run_dir,
+                              log=lambda m: self.log(_plain(m)), wake=self._broadcast_who)
+        self.ai.host = "the host"
+        self.ai.shared_hook = self._seat_ai
+        try:
+            self.ai.start()
+        except OSError as err:
+            self.log(f"AI players can't join: {err}")
+            self.ai = None
+
+    def _seat_ai(self, agent, table):
+        st = self._ensure_table(table)
+        st.house.remote.backend = self.ai                # before the game can see (or dismiss) them
+        seat = st.house.add_ai(agent.rp)
+        self.log(f"{table.label}: {agent.label} sat down")
+        return st.house.remote, (lambda: st.house.ask_leave(seat))
 
     def stop_guests(self) -> None:
         if self._guests is not None:
@@ -262,6 +304,8 @@ class House:
         self.stopped.set()
 
     def shutdown(self) -> None:
+        if getattr(self, "ai", None) is not None:
+            self.ai.stop()
         with self.lock:
             seats = list(self.seats.values())
         for seat in seats:
@@ -355,6 +399,13 @@ class House:
             return self._info(me)
         if me.role != "local":
             raise ValueError("only the host can do that")
+        if op == "approve":
+            agent = self.ai.agents.get(str(args.get("id"))) if self.ai else None
+            if agent is None:
+                raise ValueError("no such player")
+            self.ai.approve(agent, bool(args.get("yes")))
+            self._broadcast_who()
+            return {}
         if op == "reload":
             addr = self.start_guests()
             return {"join": self.join_line(), "lan": bool(addr and addr[0] != "127.0.0.1")}
@@ -379,20 +430,10 @@ class House:
         balance = float(req.get("balance") or 0)
         if balance < table.min_bet:
             return send({"ok": False, "error": f"{table.label} needs at least ${table.min_bet:,.2f}"})
-        with self.lock:
-            if self.closing:
-                return send({"ok": False, "error": "the casino is closing"})
-            st = self.shared.get(table_id)
-            if st is not None and not st.thread.is_alive():
-                st = None
-            if st is not None and len(st.house.seats) >= st.max_seats:
-                return send({"ok": False, "error": f"{table.label} is full"})
-            if st is None:
-                st = SharedTable(table.plugin, table, self.log, self._table_ended,
-                                 turn_seconds=float(self.settings().get("people_turn_seconds") or 60))
-                self.shared[table_id] = st
-                st.start()
-                self.log(f"{table.label}: table opened")
+        try:
+            st = self._ensure_table(table)
+        except ValueError as err:
+            return send({"ok": False, "error": str(err)})
         send({"ok": True, "table": table.label})
         wlock = threading.Lock()
 
@@ -433,6 +474,49 @@ class House:
                     me.where, me.table_id = "in the lobby", None
             self._broadcast_who()
 
+    def _ensure_table(self, table) -> SharedTable:
+        '''The running shared table for `table`, started if nobody's there. ValueError if it's full or closing.'''
+        with self.lock:
+            if self.closing:
+                raise ValueError("the casino is closing")
+            st = self.shared.get(table.id)
+            if st is not None and (not st.thread.is_alive() or st.house.closing):
+                st = None
+            if st is not None and len(st.house.seats) >= st.max_seats:
+                raise ValueError(f"{table.label} is full")
+            if st is None:
+                st = SharedTable(table.plugin, table, self.log, self._table_ended,
+                                 turn_seconds=float(self.settings().get("turn_seconds") or 60))
+                st.house._on_late = self._late_settle
+                self.shared[table.id] = st
+                st.start()
+                self.log(f"{table.label}: table opened")
+            return st
+
+    def _late_settle(self, seat, net: float, note: str) -> None:
+        '''A settle for a seat nobody's listening on (their session vanished mid-round). If they're back in a
+        session, it applies the result; if not, the House books it on their profile.'''
+        if seat.kind == "ai":
+            agent = self.ai.agents.get(seat.id) if self.ai else None
+            if agent is not None:
+                with self.ai.cond:
+                    agent.profile.balance = round(agent.profile.balance + net, 2)
+                    self.ai._save(agent)
+            return
+        with self.lock:
+            holder = next((p for p in self.presence.values() if (p.name or "").lower() == seat.name.lower()), None)
+        if holder is not None:
+            holder.send({"event": "settle", "net": net, "note": note})
+            return
+        try:
+            profile = self.store.load(seat.name)
+            if profile is not None:
+                profile.balance = max(0.0, round(profile.balance + net, 2))
+                self.store.save(profile)
+                self.log(f"booked {seat.name}'s {net:+.2f} ({note}) after they left")
+        except (OSError, ValueError) as err:
+            self.log(f"couldn't book {seat.name}'s {net:+.2f}: {err}")
+
     def _table_ended(self, st: SharedTable) -> None:
         with self.lock:
             if self.shared.get(st.table.id) is st:
@@ -449,6 +533,8 @@ class House:
                 return {"ok": False, "why": f"{other.name} is already playing here"}
             me.name = name.strip()
             me.where = "in the lobby"
+            if me.role == "local" and getattr(self, "ai", None) is not None:
+                self.ai.host = me.name
         self._broadcast_who()
         return {"ok": True}
 
@@ -464,14 +550,28 @@ class House:
 
     def _info(self, me: Optional[Presence]) -> dict:
         return {"session": me.sid if me else None, "join": self.join_line(), "code": show_code(self.code),
-                "people": self._who(), "pid": os.getpid()}
+                "people": self._who(), "pid": os.getpid(), **self._agents()}
+
+    def _agents(self) -> dict:
+        '''Claude players, for the Players panel, and the joins waiting for the host's OK.'''
+        ai = getattr(self, "ai", None)
+        if ai is None:
+            return {"agents": [], "pending": []}
+
+        def where(a) -> str:
+            table = ai.table_name(a.table_id)
+            return {"pending": f"asking to join {table}", "approved": f"waiting at {table}",
+                    "seated": f"at {table}"}.get(a.status, "")
+        return {"agents": [[a.label, a.profile.balance, where(a)] for a in ai.players()],
+                "pending": [{"id": a.id, "label": a.label, "new": a.new, "balance": a.profile.balance,
+                             "table": ai.table_name(a.table_id)} for a in ai.pending()]}
 
     def _broadcast_who(self) -> None:
-        people = self._who()
+        msg = {"event": "who", "people": self._who(), **self._agents()}
         with self.lock:
             presences = list(self.presence.values())
         for p in presences:
-            p.send({"event": "who", "people": people})
+            p.send(msg)
 
     # ---- the friends' port ----
 

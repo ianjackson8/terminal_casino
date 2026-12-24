@@ -1,6 +1,6 @@
 # Multiplayer: Claude and friends at the table
 
-**Status:** Claude players shipped in Terminal Casino 1.2.0 · 2026-12-22. Friends over the network: 1.4.0 (see [§9](#9-friends-at-the-table-14)).
+**Status:** Claude players shipped in Terminal Casino 1.2.0 · 2026-12-22. Friends over the network: 1.4.0 preview, the shared casino in 2.0.0 (see [§9](#9-friends-at-the-table-20-the-shared-casino)).
 **Goes with:** [GAME_SPEC.md](GAME_SPEC.md) v1.1, §3.6 *Remote players*, and v1.3, §3.9 *Views for people*
 
 In 1.2, a Claude Code session can pull up a chair: it connects to the casino through an MCP server, picks a name, and plays at your table, with its own wallet, its own spot on the leaderboard, and table chat.
@@ -200,6 +200,7 @@ That last point means a standalone game and the casino's non-multiplayer tables 
 | 1.2.0 | All five, with GAME_SPEC v1.1 frozen |
 | 1.3.0 | Mahjong, American and Cantonese |
 | 1.4.0 | Friends over the home network (§9). Games draw the friend's screen (`render_view`) |
+| 2.0.0 | The shared casino: the House, a full session per friend, shared tables (spec §3.10), Claude players at any table |
 
 Game sessions can start straight away with `casino.remote_sim`, without waiting for the MCP server. That's why the simulator is the first piece the casino builds.
 

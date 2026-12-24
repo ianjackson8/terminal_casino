@@ -3,9 +3,9 @@
 All notable changes to Terminal Casino. Versions follow [semver](https://semver.org). Each game is
 versioned on its own (see the table under each release); `docs/GAME_SPEC.md` has its own version.
 
-## [2.0.0] — unreleased
+## [2.0.0] — unreleased (ready)
 
-### The shared casino (in progress; see docs/plans/2.0-shared-casino.md)
+### The shared casino ([plan](docs/plans/2.0-shared-casino.md))
 - **The House:** `python main.py` starts a background House that owns who's at the casino, and runs a full
   casino session for every friend who joins. `python main.py --serve` keeps the casino open with no window
   of your own; Ctrl-C there closes it for everyone.
@@ -20,6 +20,33 @@ versioned on its own (see the table under each release); `docs/GAME_SPEC.md` has
   minutes.
 - **Friends' profiles:** a friend can't open a profile made on the host's computer. A new friend profile
   offers an optional PIN, and game options (Settings) are kept per profile.
+- **Shared tables:** Hold'em, Blackjack, Mahjong, Roulette, Craps and Baccarat run in the House while anyone's
+  seated. Everyone at the table sees the game's full screen from their own seat, with their own cards,
+  cursor and chips, and uses the same keys as solo play. Any seated person can start the round, and a timer
+  starts it if nobody does. Money settles into each wallet every round. Slots and Video Poker stay
+  everyone's own machines.
+- **Claude players at any table:** the table server moved into the House, so Claude players can sit at any
+  shared table, with or without the host. Their join requests still come to the host's lobby.
+- **Leaving mid-round:** a game can hold a leaving player's seat until their round finishes, and a player
+  whose connection drops is still paid when their hand resolves.
+- **Taking over a dropped session:** a friend whose connection dropped can take their profile back from a
+  new window.
+
+### Games
+- Blackjack 5.6.0, Texas Hold'em 1.3.0, Mahjong 1.6.0, Roulette 1.5.0, Craps 1.4.0 and Baccarat 1.4.1: shared
+  tables. Slots 1.2.0 and Video Poker 1.1.0 are unchanged.
+
+### For game developers
+- GAME_SPEC §3.10 *Shared tables*: `PLUGIN_META["shared"]` and `run_shared(table, house)`, with an event
+  loop for joins, keys, resizes and leaves, plus `house.settle`, `award`, `release`, `hold` and `say`.
+- `python -m casino.table_sim <game>` plays a shared table with simulated people (each with their own
+  terminal) and Claude players, with a fuzz mode or a key script. `casino.check` runs a short one on every
+  shared game.
+- `examples/high_card` is a small reference shared game.
+
+### Removed
+- The 1.4 friends preview: `casino/guest.py`, `scripts/guest_view.py` and spec §3.9 (`render_view`).
+  Friends now get the full casino from the House.
 
 ## [1.4.0] — 2026-12-24
 

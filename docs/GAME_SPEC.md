@@ -1,6 +1,6 @@
 # Terminal Casino — Game Plugin Spec
 
-**Status:** v2.0 draft · 2026-12-24, for Terminal Casino 2.0 (adds §3.10, Shared tables; retires §3.9). v1.3 shipped in Terminal Casino 1.4.0 (v1.0 frozen 2026-11-19; v1.1 added §3.6, Remote players; v1.2 added §3.7, Game options; v1.3 adds §3.8, Game trophies, and §3.9, Views for people. All are optional)
+**Status:** v2.0 · 2026-12-24, for Terminal Casino 2.0 (adds §3.10, Shared tables; retires §3.9). v1.3 shipped in Terminal Casino 1.4.0 (v1.0 frozen 2026-11-19; v1.1 added §3.6, Remote players; v1.2 added §3.7, Game options; v1.3 adds §3.8, Game trophies, and §3.9, Views for people. All are optional)
 **Applies to:** every game installed under `plugins/`
 
 This document defines what a game must do to plug into Terminal Casino, and how it should look and feel once it's in. Sections marked **MUST** are enforced by the casino or will break things if ignored. **SHOULD** items are house style.
@@ -131,7 +131,7 @@ def run(player_name: str, balance: float, table: dict | None = None, remote=None
 
 - **Input:** the player's name and their whole current casino balance. Games that support tables also get `table` (see §3.5). The casino only passes `table` to a `run()` that has a `table` parameter, so two-argument games keep working.
 - **Return:** the player's balance when they leave the table, as a `float`. *(v1.3)* Or `{"balance": float, "trophies": [ids]}` when the casino supports it (§3.8).
-- *(v1.3)* **`table["casino"]`:** casinos from 1.4 add `{"version": "1.4.0", "spec": "1.3", "features": ["trophies", "views"]}` to `table`. Check `features` before using a v1.3 feature that an older casino wouldn't understand. When `table` or `"casino"` is missing, the casino is older: use none of them.
+- *(v1.3)* **`table["casino"]`:** casinos from 1.4 add `{"version": …, "spec": …, "features": […]}` to `table`: 1.4 sent `"1.3"` and `["trophies", "views"]`; 2.0 sends `"2.0"` and `["trophies", "shared"]`. Check `features` before using a v1.3 feature that an older casino wouldn't understand. When `table` or `"casino"` is missing, the casino is older: use none of them.
 - **MUST:** return a value `>= 0`. The game must never let the player bet more than they have.
 - **MUST:** return only through `return`. Never call `sys.exit()`, `exit()` or `quit()`, or raise `SystemExit`. The casino doesn't catch `SystemExit`, so it would close the whole casino.
 - **MUST:** give the player an explicit **leave table** action that ends `run()` and returns the balance.

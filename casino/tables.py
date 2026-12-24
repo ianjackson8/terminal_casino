@@ -21,8 +21,8 @@ import re
 from dataclasses import dataclass, field
 from typing import Callable, Dict, List, Optional
 
-SPEC_VERSION = "1.3"
-FEATURES = ("trophies", "views")     # what a game may use: §3.8 trophies, §3.9 views for people
+SPEC_VERSION = "2.0"
+FEATURES = ("trophies", "shared")    # what a game may use: §3.8 trophies, §3.10 shared tables
 
 ID_RE = re.compile(r"^[a-z][a-z0-9_]*$")
 RULE_TYPES = {"int", "float", "bool", "choice"}

@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <img alt="Version 1.4.0" src="https://img.shields.io/badge/version-1.4.0-FFD700?style=flat-square&labelColor=0B3D2E">
+  <img alt="Version 2.0.0" src="https://img.shields.io/badge/version-2.0.0-FFD700?style=flat-square&labelColor=0B3D2E">
   <img alt="Python 3.10+" src="https://img.shields.io/badge/python-3.10%2B-0B3D2E?style=flat-square&logo=python&logoColor=FFD700">
   <img alt="Built with Rich" src="https://img.shields.io/badge/built%20with-rich-0B3D2E?style=flat-square">
   <img alt="Games: 8" src="https://img.shields.io/badge/games-8%20%C2%B7%20blackjack%20%C2%B7%20roulette%20%C2%B7%20baccarat%20%C2%B7%20craps%20%C2%B7%20slots%20%C2%B7%20hold'em%20%C2%B7%20video%20poker%20%C2%B7%20mahjong-FFD700?style=flat-square&labelColor=0B3D2E">
@@ -311,14 +311,14 @@ pip install -r requirements.txt && python3 main.py
 
 | Key | Game | Version | Tables | Source | Extra requirements |
 |---|---|---|---|---|---|
-| `ai_blackjack` | Blackjack | 5.5.0 | Standard · High Roller · Single Deck · Side Bets | [ai_blackjack](https://github.com/ianjackson8/ai_blackjack) | `pip install torch numpy` |
-| `roulette` | Roulette | 1.4.1 | European · American · High Roller · La Partage | bundled with the release | — |
-| `baccarat` | Baccarat | 1.3.0 | Main table (Punto Banco) | bundled with the release | — |
-| `craps` | Craps | 1.3.0 | Standard · High Roller · 10x Odds | bundled with the release | — |
+| `ai_blackjack` | Blackjack | 5.6.0 | Standard · High Roller · Single Deck · Side Bets | [ai_blackjack](https://github.com/ianjackson8/ai_blackjack) | `pip install torch numpy` |
+| `roulette` | Roulette | 1.5.0 | European · American · High Roller · La Partage | bundled with the release | — |
+| `baccarat` | Baccarat | 1.4.1 | Main table (Punto Banco) | bundled with the release | — |
+| `craps` | Craps | 1.4.0 | Standard · High Roller · 10x Odds | bundled with the release | — |
 | `slots` | Slots | 1.2.0 | Main Floor · High Limit · Single Line (Diamond Sevens) · Gem Mine · Brass Bell · Night Sky | bundled with the release | — |
-| `poker` | Texas Hold'em | 1.2.1 | $1/$2 No-Limit · $5/$10 Pot-Limit · Heads-Up High Roller | bundled with the release | — |
+| `poker` | Texas Hold'em | 1.3.0 | $1/$2 No-Limit · $5/$10 Pot-Limit · Heads-Up High Roller | bundled with the release | — |
 | `video_poker` | Video Poker | 1.1.0 | Jacks or Better 9/6 · Bonus Poker · Deuces Wild | bundled with the release | — |
-| `mahjong` | Mahjong | 1.5.1 | American · High Stakes · Cantonese · Cantonese High Stakes | bundled with the release | — |
+| `mahjong` | Mahjong | 1.6.0 | American · High Stakes · Cantonese · Cantonese High Stakes | bundled with the release | — |
 
 ## Adding a game
 

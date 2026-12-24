@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <img alt="Version 1.3.0" src="https://img.shields.io/badge/version-1.3.0-FFD700?style=flat-square&labelColor=0B3D2E">
+  <img alt="Version 1.4.0" src="https://img.shields.io/badge/version-1.4.0-FFD700?style=flat-square&labelColor=0B3D2E">
   <img alt="Python 3.10+" src="https://img.shields.io/badge/python-3.10%2B-0B3D2E?style=flat-square&logo=python&logoColor=FFD700">
   <img alt="Built with Rich" src="https://img.shields.io/badge/built%20with-rich-0B3D2E?style=flat-square">
   <img alt="Games: 8" src="https://img.shields.io/badge/games-8%20%C2%B7%20blackjack%20%C2%B7%20roulette%20%C2%B7%20baccarat%20%C2%B7%20craps%20%C2%B7%20slots%20%C2%B7%20hold'em%20%C2%B7%20video%20poker%20%C2%B7%20mahjong-FFD700?style=flat-square&labelColor=0B3D2E">
@@ -146,6 +146,8 @@ Every game follows the same house style from the [plugin spec](docs/GAME_SPEC.md
 Open **Settings** (`G`) to add, duplicate, edit or close tables. Each game declares the rules it accepts, and the editor offers exactly those: on/off switches, lists to pick from, and numbers with limits. Anything you don't change stays at the game's default. The game then enforces the table's limits and rules. Games can also offer their own options, such as the characters on Mahjong's tiles. These are listed under the game with a ⚙, apply at every table, and show a live preview as you change them.
 
 ### Friends at the table
+
+**Preview:** casino 2.0 replaces this with a shared casino where everyone gets the full interface and tables run without you.
 
 Friends can play at your table from their own computers on your home network, with their own profiles and balances. Turn on **Friends on network** in Settings, and the lobby shows an address and a code. On their computer, in their copy of the casino:
 
@@ -309,14 +311,14 @@ pip install -r requirements.txt && python3 main.py
 
 | Key | Game | Version | Tables | Source | Extra requirements |
 |---|---|---|---|---|---|
-| `ai_blackjack` | Blackjack | 5.4.1 | Standard · High Roller · Single Deck · Side Bets | [ai_blackjack](https://github.com/ianjackson8/ai_blackjack) | `pip install torch numpy` |
-| `roulette` | Roulette | 1.3.0 | European · American · High Roller · La Partage | bundled with the release | — |
-| `baccarat` | Baccarat | 1.2.0 | Main table (Punto Banco) | bundled with the release | — |
-| `craps` | Craps | 1.2.0 | Standard · High Roller · 10x Odds | bundled with the release | — |
-| `slots` | Slots | 1.1.1 | Main Floor · High Limit · Single Line (Diamond Sevens) · Gem Mine · Brass Bell · Night Sky | bundled with the release | — |
-| `poker` | Texas Hold'em | 1.1.1 | $1/$2 No-Limit · $5/$10 Pot-Limit · Heads-Up High Roller | bundled with the release | — |
-| `video_poker` | Video Poker | 1.0.1 | Jacks or Better 9/6 · Bonus Poker · Deuces Wild | bundled with the release | — |
-| `mahjong` | Mahjong | 1.4.1 | American · High Stakes · Cantonese · Cantonese High Stakes | bundled with the release | — |
+| `ai_blackjack` | Blackjack | 5.5.0 | Standard · High Roller · Single Deck · Side Bets | [ai_blackjack](https://github.com/ianjackson8/ai_blackjack) | `pip install torch numpy` |
+| `roulette` | Roulette | 1.4.1 | European · American · High Roller · La Partage | bundled with the release | — |
+| `baccarat` | Baccarat | 1.3.0 | Main table (Punto Banco) | bundled with the release | — |
+| `craps` | Craps | 1.3.0 | Standard · High Roller · 10x Odds | bundled with the release | — |
+| `slots` | Slots | 1.2.0 | Main Floor · High Limit · Single Line (Diamond Sevens) · Gem Mine · Brass Bell · Night Sky | bundled with the release | — |
+| `poker` | Texas Hold'em | 1.2.1 | $1/$2 No-Limit · $5/$10 Pot-Limit · Heads-Up High Roller | bundled with the release | — |
+| `video_poker` | Video Poker | 1.1.0 | Jacks or Better 9/6 · Bonus Poker · Deuces Wild | bundled with the release | — |
+| `mahjong` | Mahjong | 1.5.1 | American · High Stakes · Cantonese · Cantonese High Stakes | bundled with the release | — |
 
 ## Adding a game
 
@@ -356,7 +358,7 @@ The screenshots above are real renders of the UI, not mock-ups. Regenerate them 
 
 ## Roadmap
 
-The current release is **1.3.0**. See the [changelog](CHANGELOG.md) for what's in it and the game versions it ships with. The [plugin spec](docs/GAME_SPEC.md) is at v1.2: v1.0 is frozen, v1.1 adds optional remote players and v1.2 optional game options, so a game built to any of them keeps working in every 1.x release.
+The current release is **1.4.0**. See the [changelog](CHANGELOG.md) for what's in it and the game versions it ships with. The [plugin spec](docs/GAME_SPEC.md) is at v1.3: v1.0 is frozen, v1.1 adds optional remote players, v1.2 optional game options and v1.3 optional game trophies and views for people, so a game built to any of them keeps working in every 1.x release.
 
 | | Milestone |
 |---|---|
@@ -379,8 +381,9 @@ The current release is **1.3.0**. See the [changelog](CHANGELOG.md) for what's i
 | ✅ | Blackjack side bets (Perfect Pairs, 21+3) and up to three hands |
 | ✅ | 1.2: Claude Code sessions join as AI players through an MCP server, at five games |
 | ✅ | 1.3: Mahjong, American with an original card and Cantonese with faan scoring, with AI players |
-| 🚧 | 1.4: trophies for each game, from the casino and from moments the games report ([plan](docs/plans/1.4-game-trophies.md)) |
-| 🚧 | 1.4: friends at your table from their own computers on your home network ([plan](docs/plans/1.4-local-multiplayer.md)) |
+| ✅ | 1.4: trophies for each game, from the casino and from moments the games report |
+| ✅ | 1.4: friends at your table from their own computers on your home network (preview) |
+| 🚧 | 2.0: a shared casino on your computer: everyone gets the full interface, tables run with or without you, and anyone can hop between them |
 | ⬜ | More games: keno, three card poker, sic bo… |
 | ⬜ | Richer per-game results in Stats |
 

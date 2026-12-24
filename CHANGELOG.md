@@ -3,9 +3,10 @@
 All notable changes to Terminal Casino. Versions follow [semver](https://semver.org). Each game is
 versioned on its own (see the table under each release); `docs/GAME_SPEC.md` has its own version.
 
-## [1.4.0] — unreleased
+## [1.4.0] — 2026-12-24
 
-### Friends at the table
+### Friends at the table (preview)
+Casino 2.0 replaces this with a shared casino where everyone gets the same full interface.
 - **Play from another computer:** friends on your home network join with
   `python main.py --join <address> <code>`, using their own profile and balance (kept on the host, so
   they're on its leaderboard). Turn on **Friends on network** in Settings. The lobby's Players panel

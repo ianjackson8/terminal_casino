@@ -51,8 +51,8 @@
         }
     },
     "bundle": {
-        "version": "1.4.0",
-        "sha256": "8af011f790cedabe29384053bf2c9209fe9c98d0f6011bf5ba2140fe2605fdc1",
-        "size": 842132
+        "version": "2.0.0",
+        "sha256": "e3557447621790de91236c99435bf6489dc38bbd91e317a24c0d686223f2ee26",
+        "size": 852299
     }
 }

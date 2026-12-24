@@ -3,7 +3,7 @@
 All notable changes to Terminal Casino. Versions follow [semver](https://semver.org). Each game is
 versioned on its own (see the table under each release); `docs/GAME_SPEC.md` has its own version.
 
-## [2.0.0] — unreleased (ready)
+## [2.0.0] — 2026-12-24
 
 ### The shared casino ([plan](docs/plans/2.0-shared-casino.md))
 - **The House:** `python main.py` starts a background House that owns who's at the casino, and runs a full

@@ -383,7 +383,7 @@ The current release is **1.4.0**. See the [changelog](CHANGELOG.md) for what's i
 | ✅ | 1.3: Mahjong, American with an original card and Cantonese with faan scoring, with AI players |
 | ✅ | 1.4: trophies for each game, from the casino and from moments the games report |
 | ✅ | 1.4: friends at your table from their own computers on your home network (preview) |
-| 🚧 | 2.0: a shared casino on your computer: everyone gets the full interface, tables run with or without you, and anyone can hop between them ([plan](docs/plans/2.0-shared-casino.md)) |
+| ✅ | 2.0: a shared casino on your computer: everyone gets the full interface, tables run with or without you, and anyone can hop between them ([plan](docs/plans/2.0-shared-casino.md)) |
 | ⬜ | More games: keno, three card poker, sic bo… |
 | ⬜ | Richer per-game results in Stats |
 

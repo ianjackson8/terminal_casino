@@ -402,7 +402,7 @@ class House:
                 wfile.flush()
 
         size = (int(req.get("cols") or 80), int(req.get("rows") or 24))
-        seat = st.house.add_person(me.name, balance, size, out, sid=sid)
+        seat = st.house.add_person(me.name, balance, size, out, sid=sid, options=req.get("options") or {})
         with self.lock:
             me.where, me.table_id = f"at {table.label}", table_id
         self._broadcast_who()

@@ -240,7 +240,8 @@ def run_shared_table(ui, table, player: Player, house: HouseLink) -> bool:
     plugin = table.plugin
     size = shutil.get_terminal_size((80, 24))
     try:
-        link = house.sit(table.id, player.name, player.balance, (size.columns, size.lines))
+        options = (table.to_run_arg().get("options") or {})          # the table's, with this player's on top
+        link = house.sit(table.id, player.name, player.balance, (size.columns, size.lines), options=options)
     except (HouseError, OSError) as err:
         ui.error(f"Couldn't sit at {table.label}: {err}")
         return False

@@ -77,8 +77,9 @@ class Seat:
     '''Someone at a shared table. People have a console; Claude players have a RemotePlayer (§3.6).'''
 
     def __init__(self, sid: str, name: str, kind: str, balance: float, size=(80, 24), send=None,
-                 remote: RemotePlayer = None):
+                 remote: RemotePlayer = None, options: dict = None):
         self.id, self.name, self.kind = sid, name, kind
+        self.options = dict(options or {})      # this person's own game options (§3.7), on top of the table's
         self.balance = float(balance)
         self.size = (int(size[0]), int(size[1]))
         self.leaving = False          # asked to leave (Ctrl-C) or gone: settle and release them
@@ -205,8 +206,8 @@ class SharedHouse:
     # ---- for the casino ----
 
     def add_person(self, name: str, balance: float, size, send: Callable[[str, bytes], None],
-                   sid: str = None) -> Seat:
-        seat = Seat(sid or secrets.token_hex(4), name, "person", balance, size, send)
+                   sid: str = None, options: dict = None) -> Seat:
+        seat = Seat(sid or secrets.token_hex(4), name, "person", balance, size, send, options=options)
         with self._lock:
             self._seats[seat.id] = seat
         self._events.put(Event("join", seat))

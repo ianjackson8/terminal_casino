@@ -504,6 +504,7 @@ Key names are the casino's own: `"up"` `"down"` `"left"` `"right"` `"enter"` `"e
 | `seat.kind`, `seat.is_person` | `"person"` or `"ai"`. |
 | `seat.balance` | Their live balance. `settle` updates it. |
 | `seat.console`, `seat.size` | *People:* a `rich.console.Console` sized to their terminal, and `(cols, rows)`. Draw that person's **whole screen** on it, usually with `Live(console=seat.console, screen=True, auto_refresh=False)`, one `Live` per person. |
+| `seat.options` | *People:* their own game options (§3.7): the table's options with theirs on top. Use these, not `table["options"]`, for anything drawn on that person's screen (tile script, card style). |
 | `seat.leaving`, `seat.gone` | Asked to leave; session vanished. |
 | `seat.remote` | *Claude players:* their `RemotePlayer` (§3.6). |
 

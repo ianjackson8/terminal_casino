@@ -82,12 +82,12 @@ class HouseLink:
         self.join = r.get("join")
         return r
 
-    def sit(self, table_id: str, name: str, balance: float, size) -> "SeatLink":
+    def sit(self, table_id: str, name: str, balance: float, size, options: dict = None) -> "SeatLink":
         '''Sit at a shared table: a new connection that carries this seat's screen and keys.'''
         sock = socket.create_connection(("127.0.0.1", int(self.info["port"])), timeout=10)
         sock.sendall((json.dumps({"token": self.info["token"], "op": "sit", "session": self.session,
                                   "table_id": table_id, "name": name, "balance": balance,
-                                  "cols": size[0], "rows": size[1]}) + "\n").encode())
+                                  "cols": size[0], "rows": size[1], "options": options or {}}) + "\n").encode())
         buf = b""
         while b"\n" not in buf:
             chunk = sock.recv(4096)

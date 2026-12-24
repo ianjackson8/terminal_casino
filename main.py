@@ -479,26 +479,6 @@ def lobby_loop(ui, all_plugins: list, settings: dict, store: ProfileStore, playe
 
 #== Main ==#
 
-def start_table_server(ui, store: ProfileStore, settings: dict, player: Player):
-    '''Let AI players join through casino_mcp.py (docs/MULTIPLAYER.md). The casino works without it.'''
-    server = TableServer(store, settings, tables=lambda: ui.lobby.tables if ui.lobby is not None else [],
-                         run_dir=RUN_DIR, log=ui.log, wake=ui.refresh)
-    server.host = player.name
-    try:
-        server.start()
-    except OSError as err:
-        ui.log(f"[yellow]AI players can't join this visit: {esc(err)}[/]")
-        return None
-
-    def where(agent) -> str:
-        table = server.table_name(agent.table_id)
-        text = {"pending": "asking to join", "approved": f"waiting at {table}", "seated": f"at {table}"}[agent.status]
-        return text if agent.connected else text + " · offline"
-
-    ui.agents = lambda: [(a.label, a.profile.balance, where(a)) for a in server.players()]
-    return server
-
-
 def show_players(ui, house: HouseLink = None, friend: bool = False) -> None:
     '''The Wallet panel's Players: friends and others at the casino (from the House), then AI players.'''
     def players():

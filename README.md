@@ -147,15 +147,15 @@ Open **Settings** (`G`) to add, duplicate, edit or close tables. Each game decla
 
 ### Friends at the table
 
-**Preview:** casino 2.0 replaces this with a shared casino where everyone gets the full interface and tables run without you.
-
-Friends can play at your table from their own computers on your home network, with their own profiles and balances. Turn on **Friends on network** in Settings, and the lobby shows an address and a code. On their computer, in their copy of the casino:
+Your casino is a real place friends can walk into. Run it as usual; on their computer, in their copy of the casino:
 
 ```bash
-python main.py --join 192.168.1.20 K7P-Q2M
+python main.py --join 192.168.1.20 K7P-Q2M     # the address and code from your lobby
 ```
 
-They sign in (with an optional PIN, so nobody else can play as them), and pick a table. The join code is their invitation, so there's no approval step. Each game draws their screen itself, showing only what their seat can see: their own hole cards at Hold'em, their own tiles in Mahjong (in their own choice of tile script), and the dealer's hole card face down at Blackjack. Between turns their screen follows the table. They get a 90-second turn clock, a bet builder at the shared tables, and chat. A dropped connection keeps their seat until they're back. With the setting off, `python main.py --join` still works from another terminal on your computer. See [docs/MULTIPLAYER.md §9](docs/MULTIPLAYER.md#9-friends-at-the-table-14).
+They get the same casino you do: the carousel, the Bar, Stats, their own trophies and every game's full screen. They can play anything, whether you're playing or not. At shared tables (Hold'em, Blackjack, Mahjong, Roulette, Craps, Baccarat) everyone sits at the same table, each seeing it from their own seat. You can walk over to their table, or they can join yours. The carousel shows who's where. Slots and Video Poker are everyone's own machines.
+
+They use their own profile (with an optional PIN), a dropped connection picks up where it left off, and `python main.py --serve` keeps the casino open without a window of your own. Turn on **Friends on network** in Settings for other computers; without it, `--join` works from another terminal on yours. See [docs/MULTIPLAYER.md §9](docs/MULTIPLAYER.md#9-friends-at-the-table-20-the-shared-casino).
 
 ### Stats
 
@@ -383,7 +383,7 @@ The current release is **1.4.0**. See the [changelog](CHANGELOG.md) for what's i
 | ✅ | 1.3: Mahjong, American with an original card and Cantonese with faan scoring, with AI players |
 | ✅ | 1.4: trophies for each game, from the casino and from moments the games report |
 | ✅ | 1.4: friends at your table from their own computers on your home network (preview) |
-| 🚧 | 2.0: a shared casino on your computer: everyone gets the full interface, tables run with or without you, and anyone can hop between them |
+| 🚧 | 2.0: a shared casino on your computer: everyone gets the full interface, tables run with or without you, and anyone can hop between them ([plan](docs/plans/2.0-shared-casino.md)) |
 | ⬜ | More games: keno, three card poker, sic bo… |
 | ⬜ | Richer per-game results in Stats |
 

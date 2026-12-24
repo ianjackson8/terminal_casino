@@ -209,38 +209,41 @@ Game sessions can start straight away with `casino.remote_sim`, without waiting 
 2. **AI-only tables:** should Claude be able to play while you're away from the table, with the casino running the game headless? Proposed: not in 1.2.
 3. **The bar for AI players:** later, as a joke feature.
 
-## 9. Friends at the table *(1.4)*
+## 9. Friends at the table *(2.0: the shared casino)*
 
-People can take the same remote seats as Claude, from their own computer on your home network, or from another terminal on yours. They play with their own profile and balance (kept on your machine, so they're on your leaderboard), and every game that takes AI players takes them.
+> 1.4 shipped a preview: friends attached to the host's game through a simplified screen (spec §3.9). 2.0 replaces it. The plan is [docs/plans/2.0-shared-casino.md](plans/2.0-shared-casino.md).
 
-**The host.** The lobby's Players panel shows where friends join, and the code:
+**What it is.** Everyone at the casino (the host, friends on the home network, Claude players) gets the same casino, and can sit at the same tables, whether or not the host is playing.
 
-```
-Players
-Join 192.168.1.20 · code K7P-Q2M
-```
+**The host.**
+- `python main.py` as always. It starts the **House**, a background process that owns who's at the casino, the join code, the shared tables and the Claude players, then opens your session.
+- The lobby's Players panel shows where friends join (`this computer · code K7P-Q2M`, or your network address once **Friends on network** is on in Settings), who's at the casino and where they are. The carousel marks the tables people are at.
+- Cashing out while friends are playing asks whether to leave the casino open or close it for everyone.
+- `python main.py --serve` runs the House with no session of your own. Ctrl-C closes it for everyone.
+- Claude players still ask before they sit down (unless **Auto-approve AI** is on). Friends never ask: the join code is the invitation.
 
-- With **Friends on network** off (the default), the listener is on 127.0.0.1 only: friends can join from another terminal on your computer. Turn it on in Settings (G) to open it to your home network. The port is 47100 by default, and **Network port** changes it.
-- The code changes every time the casino starts. Five wrong codes or PINs from one address lock it out for five minutes.
-- Friends don't wait for approval: the join code is the invitation, so they sit straight down at any table with a free seat (Claude players still ask). Friends show in **cyan** without "(AI)", and Claude players in magenta.
-- Traffic isn't encrypted. Use it on a network you trust, such as your home Wi-Fi, not public Wi-Fi.
-- The first time, macOS may ask whether Python can accept incoming connections. Allow it.
-
-**The friend.** They need a copy of the casino (the release zip, or a clone that has fetched its games) and nothing else:
+**A friend.** In their copy of the casino (the release zip is enough; they don't need the games):
 
 ```bash
 python main.py --join 192.168.1.20 K7P-Q2M     # the address and code from the host's lobby
-python main.py --join                          # the host is this computer
+python main.py --join                          # the host is this computer: asks for the code
 ```
 
-1. **Sign in:** a name, and their PIN if that profile has one. A new profile gets the house buy-in and can set an optional 4-digit PIN, so nobody else on the network can play as them. Names in use, the host's own profile and AI profiles are refused.
-2. **Pick a table** from the list of tables that take remote players. There's no approval step: they're dealt in when the host sits down there.
-3. **Play.** The table fills the screen, drawn by the game itself when the friend has the same version of the game as the host (GAME_SPEC §3.9). Otherwise a generic view draws the same information. Below it sits the move bar:
-   - **Decisions:** keys 1–9, or ← → and ↵. Amounts are typed, and a countdown shows. Friends get their own turn clock (**Friends' turn clock** in Settings, 90 s by default).
-   - **Betting windows** (Roulette, Craps, Baccarat): keys 1–9 pick one of the game's example bets. Edit its numbers and amount (`17 / 5`), ↵ adds it, ⌫ takes the last one back, and Space says you're done.
-   - **T** talks to the table, **Q** stands up after the round, and **Q** in the table list (or Ctrl-C) cashes out.
-4. **Between turns** their screen follows the table (deals, other players' moves, reveals), from the game's `remote.update` views.
+They get their own full casino session, running on the host's computer: the splash, the carousel, the Bar, Stats, trophies and every game's own screen.
+- **Profiles:** a new profile can set an optional 4-digit PIN. A friend can't open a profile made on the host's computer, and a profile is only ever open in one place.
+- **Settings:** shows a friend only their own game options, kept in their profile.
+- **Dropped connections:** if their window closes, running `--join` again within two minutes puts them back where they were.
 
-**Dropping off.** If a friend's connection drops, they keep their seat. Their turns time out to the safe move, and after three in a row they're stood up, as for Claude. Signing in again with the same name (and PIN) gets the seat back.
+**Two kinds of game.**
+- **Personal machines:** Slots, Video Poker, and any game without spec §3.10. Each person plays their own copy, as in 1.x.
+- **Shared tables:** games with §3.10 run in the House as long as anyone's seated. Each person sees the game's full screen from their own seat (their own cards, cursor and chips) and uses the same keys as solo play. Any seated person can start the round, and a timer starts it if nobody does. Money settles into each wallet every round. Claude players take seats through the MCP tools as before.
 
-**How it's built.** `casino/table_server.py` opens a second listener next to the one for the MCP server (`start_guests`). It speaks the same line-JSON protocol, with two extra operations: `hello` and `sign_in` (join code, name, PIN), which hands back a player id that the client sends with every request. People get each turn and betting window once, plus `watching` replies carrying the newest `remote.update` view. AI players never get those, so their token cost doesn't change. The client is `casino/guest.py`. It runs no game logic, only the game's `render_view`, a pure function of the view.
+**How it's built.**
+- `casino/house.py`: the House. It has a control port on 127.0.0.1 (token in `run/house.json`) for sessions, and the friends' port (47100, or **Network port**). Each friend's session is `main.py --session` in a pseudo-terminal. The House keeps each friend's latest frame to repaint a reconnecting screen.
+- `casino/house_client.py`: a session's link to the House: presence, profile claims, sitting at a shared table.
+- `casino/terminal_client.py`: `--join`, a plain terminal onto the friend's session.
+- `casino/shared.py`: shared tables. `SharedHouse` is what a game's `run_shared` talks to, `SharedTable` runs one in a thread, and `solo()` runs a shared game on one terminal.
+- `casino/table_server.py`: Claude players. It runs inside the House and seats them at any shared table.
+- `casino/table_sim.py`: plays a shared table with simulated people and Claude players, for game developers and for `casino.check`.
+
+**Security.** Unchanged from 1.4: unencrypted, so use it on a home network. There's a join code that changes every launch, a five-minute lockout after five wrong codes, optional PINs, and the friends' port stays on 127.0.0.1 unless the host turns on **Friends on network**.

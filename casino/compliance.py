@@ -66,6 +66,7 @@ class Report:
     findings: List[Finding] = field(default_factory=list)
     module: object = None           # the imported plugin module, if the import worked
     modules: Set[str] = field(default_factory=set)   # top-level module names the game provides
+    deep: bool = False              # the dev CLI's slower checks (table_sim for shared tables)
 
     def add(self, level: str, rule: str, check: str, message: str) -> None:
         self.findings.append(Finding(level, rule, check, message))
@@ -362,6 +363,7 @@ def _check_run(r: Report) -> None:
     _check_options(r, takes_table)
     _check_trophies(r, takes_table)
     _check_render_view(r)
+    _check_shared(r)
 
     schema = r.meta.get("rules")
     if schema is None:
@@ -500,6 +502,49 @@ def check_render(render_view, records: List[dict], sizes=GUEST_SIZES) -> List[st
             if took > RENDER_SLOW_S:
                 problems.append(f"{where} at {w}x{h}: took {took * 1000:.0f} ms (limit {RENDER_SLOW_S * 1000:.0f} ms)")
     return problems
+
+
+def _check_shared(r: Report) -> None:
+    '''2.0 shared tables (§3.10): the declaration, and (deep) a short table_sim with simulated people.'''
+    meta, fn = r.meta.get("shared"), getattr(r.module, "run_shared", None)
+    rule = "§3.10"
+    if meta is None:
+        if callable(fn):
+            r.add(WARN, rule, "Shared table", "run_shared() is there but PLUGIN_META has no \"shared\", so it's unused")
+        return
+    if not isinstance(meta, dict) or not isinstance(meta.get("max_seats"), int) or not 1 <= meta["max_seats"] <= 16:
+        r.add(ERROR, rule, "Shared table", 'PLUGIN_META["shared"] must be {"max_seats": 1–16}')
+        return
+    if not callable(fn):
+        r.add(ERROR, rule, "Shared table", 'PLUGIN_META["shared"] needs a module-level run_shared(table, house)')
+        return
+    try:
+        params = list(inspect.signature(fn).parameters)
+    except (TypeError, ValueError):
+        params = []
+    if len(params) < 2:
+        r.add(ERROR, rule, "Shared table", "run_shared must take (table, house)")
+        return
+    if not r.deep:
+        r.add(OK, rule, "Shared table", f"run_shared, up to {meta['max_seats']} seats")
+        return
+    import io
+    from casino import table_sim
+    out = io.StringIO()
+    try:
+        ok = table_sim.run(r.module, r.key, None, people=min(3, meta["max_seats"]), sizes=[(80, 24), (140, 40)],
+                           seconds=12, script=None, seed=7, out=out,
+                           ai=1 if meta["max_seats"] > 3 and r.meta.get("multiplayer") else 0, clock=3)
+    except Exception as err:                          # the sim itself fell over: report it, don't crash the check
+        r.add(ERROR, rule, "Shared table", f"table_sim couldn't run it: {type(err).__name__}: {err}")
+        return
+    if ok:
+        r.add(OK, rule, "Shared table", f"up to {meta['max_seats']} seats; a 12 s table_sim with joins, a leave, "
+                                        "a drop and a resize found no problems")
+    else:
+        bad = [ln.strip()[2:] for ln in out.getvalue().splitlines() if ln.strip().startswith("✖")]
+        r.add(ERROR, rule, "Shared table", "table_sim: " + "; ".join(bad[:3]) +
+              f" (run python -m casino.table_sim {r.path} --show to see it)")
 
 
 def _check_render_view(r: Report) -> None:
@@ -658,7 +703,7 @@ def check_plugin(path: Path, key: Optional[str] = None, taken: Optional[Dict[str
       deep:  also run slower, warning-only checks (used by the dev CLI, skipped at startup)
     '''
     path = Path(path)
-    r = Report(key=key or path.name, path=path)
+    r = Report(key=key or path.name, path=path, deep=deep)
     if _check_structure(r) is None:
         return r
     _check_modules(r, taken or {})

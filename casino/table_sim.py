@@ -30,7 +30,7 @@ import time
 from pathlib import Path
 from typing import Dict, List, Optional
 
-from casino.remote_sim import _load, _table
+from casino.remote_sim import SimBackend, _load, _table
 from casino.shared import LEAVE_GRACE_S, SharedTable
 
 try:
@@ -111,7 +111,7 @@ class _Table:
 
 def run(module, key: str, table_cfg: Optional[dict], people: int, sizes: List[tuple], seconds: float,
         script: Optional[str], seed: Optional[int], balance: float = 500.0, out=sys.stdout,
-        snap: Optional[Path] = None, show: bool = False) -> bool:
+        snap: Optional[Path] = None, show: bool = False, ai: int = 0, clock: float = 5.0) -> bool:
     rng = random.Random(seed)
     meta = module.PLUGIN_META
     if not meta.get("shared") or not callable(getattr(module, "run_shared", None)):
@@ -123,7 +123,7 @@ def run(module, key: str, table_cfg: Optional[dict], people: int, sizes: List[tu
     table = _Table(key, meta, table_cfg)
     st = SharedTable(_Plugin(module, key), table, log=log.append, on_end=lambda _st: ended.set())
     house = st.house
-    names = ["Ada", "Bea", "Cy", "Dee", "Eli", "Fay", "Gus", "Hal"]
+    names = ["Bea", "Cy", "Dee", "Eli", "Fay", "Gus", "Hal", "Ivy"]       # apart from remote_sim's Claude names
     crowd = [Person(i, names[i % len(names)] + ("" if i < len(names) else str(i)), sizes[i % len(sizes)], balance)
              for i in range(max(people + 1, 4))]
     problems: List[str] = []
@@ -169,6 +169,15 @@ def run(module, key: str, table_cfg: Optional[dict], people: int, sizes: List[tu
 
     for p in crowd[:people]:
         sit(p)
+    sim = None
+    if ai:                          # simulated Claude players answer through §3.6, as in remote_sim
+        house.remote.turn_seconds = clock
+        sim = SimBackend(house.remote, ai, seed=seed, churn=False,
+                         trophies=meta.get("trophies") if isinstance(meta.get("trophies"), list) else None)
+        house.remote.backend = sim
+        for player in list(house.remote.players) or sim.roster[:ai]:
+            house.add_ai(player, already_added=True)
+        sim.start()
     st.start()
     try:
         if script:
@@ -198,6 +207,9 @@ def run(module, key: str, table_cfg: Optional[dict], people: int, sizes: List[tu
     except KeyboardInterrupt:
         house.close()
         ended.wait(5)
+
+    if sim is not None:
+        sim.stop()
 
     # ---- checks ----
     if st.error:
@@ -231,6 +243,15 @@ def run(module, key: str, table_cfg: Optional[dict], people: int, sizes: List[tu
         print(f"  {p.name:<4} {p.size[0]}x{p.size[1]}  frames {p.frames:<5} rounds settled {len(settles):<3} "
               f"${p.balance0:,.2f} → ${p.balance:,.2f}  {('trophies ' + ', '.join(awards)) if awards else ''}"
               f"  released: {p.released or 'NO'}", file=out)
+    ai_seats = [s for s in house._seats.values() if s.kind == "ai"]
+    for s in ai_seats:
+        print(f"  {s.label:<12} Claude player  settled {sum(1 for r in house.ledger if r.get('id') == s.id):<3} "
+              f"→ ${s.balance:,.2f}", file=out)
+    if sim is not None:              # shared tables seat Claude players with "join" events, not seat_changes()
+        lines = [ln for ln in sim.report().strip().splitlines()
+                 if "seat_changes() was never called" not in ln and not ln.strip().endswith("problem(s)")]
+        print("  " + "\n  ".join(lines), file=out)
+        problems += [f"Claude players: {p}" for p in sim.problems if "seat_changes() was never called" not in p]
     for line in log:
         if line.strip():
             print(f"  log: {line.splitlines()[0]}", file=out)
@@ -262,13 +283,15 @@ def main() -> int:
     ap.add_argument("--keys")
     ap.add_argument("--seed", type=int)
     ap.add_argument("--balance", type=float, default=500.0)
+    ap.add_argument("--ai", type=int, default=0, help="simulated Claude players (§3.6) as well")
+    ap.add_argument("--clock", type=float, default=5.0, help="their turn clock, seconds")
     ap.add_argument("--show", action="store_true", help="print each person's last screen")
     ap.add_argument("--snap", type=Path, help="write each person's last screen to this folder")
     args = ap.parse_args()
     module, key = _load(args.game, args.key)
     sizes = [tuple(int(x) for x in s.split("x")) for s in args.sizes.split(",")]
     ok = run(module, key, _table(key, args.table), args.people, sizes, args.seconds, args.keys, args.seed,
-             balance=args.balance, snap=args.snap, show=args.show)
+             balance=args.balance, snap=args.snap, show=args.show, ai=args.ai, clock=args.clock)
     return 0 if ok else 1
 
 

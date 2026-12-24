@@ -165,7 +165,7 @@ class SharedHouse:
             self.log(f"{self.label}: refused to settle {seat.name} {net:+.2f}: only ${seat.balance:.2f}")
             raise ValueError(f"{seat.name} only has ${seat.balance:.2f}; check the balance before taking a bet")
         seat.balance = round(seat.balance + net, 2)
-        self.ledger.append({"seat": seat.name, "net": net, "balance": seat.balance, "note": note, "t": time.time()})
+        self.ledger.append({"seat": seat.name, "id": seat.id, "net": net, "balance": seat.balance, "note": note, "t": time.time()})
         if seat.remote is not None:
             self.remote.settle(seat.remote.id, net, note)
         else:
@@ -212,8 +212,9 @@ class SharedHouse:
         self._events.put(Event("join", seat))
         return seat
 
-    def add_ai(self, player: RemotePlayer) -> Seat:
-        self.remote.add_player(player)
+    def add_ai(self, player: RemotePlayer, already_added: bool = False) -> Seat:
+        if not already_added:
+            self.remote.add_player(player)
         seat = Seat(player.id, player.name, "ai", player.balance, remote=player)
         with self._lock:
             self._seats[seat.id] = seat

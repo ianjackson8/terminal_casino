@@ -123,7 +123,13 @@ def sign_in(ui, store: ProfileStore, settings: dict, house: HouseLink = None, fr
                 ui.error("That PIN isn't right.")
                 continue
         if house is not None:
-            why = house.claim(profile.name if profile is not None else name)
+            why, can_take = house.claim(profile.name if profile is not None else name)
+            if why and can_take and ui.choose(
+                    f"{esc(why)} from a connection that dropped. Pick up where you left off?",
+                    [("y", "y", "Take over that session"), (("n", "esc"), "n", "Pick another name")]) == "y":
+                why, _ = house.claim(profile.name if profile is not None else name, takeover=True)
+                if not why and profile is not None:
+                    profile = store.load(profile.name) or profile     # as the old session just saved it
             if why:
                 ui.error(f"{why}. Pick another name.")
                 continue

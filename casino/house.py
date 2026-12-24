@@ -381,7 +381,7 @@ class House:
         if me is None:
             raise ValueError("attach first")
         if op == "claim":
-            return self._claim(me, str(args.get("name") or ""))
+            return self._claim(me, str(args.get("name") or ""), takeover=bool(args.get("takeover")))
         if op == "release":
             with self.lock:
                 me.name = None
@@ -523,14 +523,33 @@ class House:
                 del self.shared[st.table.id]
         self.log(f"{st.table.label}: table closed" + (f" ({st.error})" if st.error else ""))
 
-    def _claim(self, me: Presence, name: str) -> dict:
+    def _claim(self, me: Presence, name: str, takeover: bool = False) -> dict:
         key = name.strip().lower()
         if not key:
             raise ValueError("no name")
         with self.lock:
             other = next((p for p in self.presence.values() if p is not me and (p.name or "").lower() == key), None)
-            if other is not None:
-                return {"ok": False, "why": f"{other.name} is already playing here"}
+            old = self.seats.get(other.sid) if other is not None else None
+            mine = self.seats.get(me.sid)
+            # their own dropped connection (same computer) still holds the profile: offer to take it over
+            stale = (old is not None and old.sock is None and mine is not None and old.ip == mine.ip)
+            if other is not None and not (stale and takeover):
+                return {"ok": False, "why": f"{other.name} is already playing here", "takeover": stale}
+        if other is not None:
+            self.log(f"{me.sid}: taking over {other.name}'s dropped session {other.sid}")
+            self._signal(old, signal.SIGINT)                  # it saves and leaves, like Ctrl-C
+            deadline = time.monotonic() + 10
+            while time.monotonic() < deadline:
+                with self.lock:
+                    if self.presence.get(other.sid) is not other or other.name is None:
+                        break
+                time.sleep(0.1)
+            else:
+                self._end_seat(old)
+            with self.lock:
+                if self.presence.get(other.sid) is other:
+                    other.name = None
+        with self.lock:
             me.name = name.strip()
             me.where = "in the lobby"
             if me.role == "local" and getattr(self, "ai", None) is not None:

@@ -38,7 +38,7 @@ KEY_RE = re.compile(r"^[a-z][a-z0-9_]*$")
 SEMVER_RE = re.compile(r"^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$")
 VERSION_TAG_RE = re.compile(r"^v\d+\.\d+\.\d+")
 
-META_FIELDS = {"name", "description", "min_bet", "version", "author", "api", "rules", "multiplayer", "options",
+META_FIELDS = {"name", "description", "min_bet", "version", "author", "api", "rules", "multiplayer", "shared", "options",
                "trophies"}
 HEAVY_MODULES = {"torch", "tensorflow", "jax", "numpy", "pandas", "scipy", "sklearn", "matplotlib",
                  "cv2", "pygame", "transformers"}

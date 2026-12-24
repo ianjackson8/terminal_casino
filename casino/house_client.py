@@ -69,10 +69,11 @@ class HouseLink:
 
     # ---- calls ----
 
-    def claim(self, name: str) -> Optional[str]:
-        '''Open `name` in this session. None if that's fine, else why not.'''
-        r = self._call("claim", args={"name": name})
-        return None if r.get("ok") else r.get("why", "that profile is in use")
+    def claim(self, name: str, takeover: bool = False):
+        '''Open `name` in this session: (None, False) if that's fine, else (why not, whether this session may
+        take over the one holding it: their own dropped connection).'''
+        r = self._call("claim", args={"name": name, "takeover": takeover}, timeout=15)
+        return (None, False) if r.get("ok") else (r.get("why", "that profile is in use"), bool(r.get("takeover")))
 
     def release(self) -> None:
         self._try("release")

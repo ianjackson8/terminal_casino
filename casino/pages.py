@@ -575,10 +575,12 @@ def edit_table(ui, cfg: dict, plugin) -> None:
                 rules[name] = value
 
 
-def settings_page(ui, settings: dict, all_plugins: list, store, current: Optional[str]) -> bool:
+def settings_page(ui, settings: dict, all_plugins: list, store, current: Optional[str], friend: bool = False) -> bool:
     '''
     Edit a copy of the settings. Returns True (and updates `settings` in place) when saved.
     Profile deletions happen immediately (after a confirm), since they aren't settings.
+    friend=True (2.0, a friend's session): only the games' own options, for the caller to keep in the
+    friend's profile; the casino-wide settings, tables and profiles are the host's.
     '''
     from casino.tables import bet_range, build_tables, check_rule_value, rules_summary
     if not ui.interactive:
@@ -596,6 +598,13 @@ def settings_page(ui, settings: dict, all_plugins: list, store, current: Optiona
         return build_tables(all_plugins, work)
 
     def rows():
+        if friend:
+            items = []
+            for plugin in all_plugins:
+                if plugin.options:
+                    items.append(("game", plugin))
+                    items += [("option", (plugin, name)) for name in plugin.options]
+            return items or [("game", p) for p in all_plugins[:1]]
         items = [("field", f) for f in FIELDS]
         by_game = {}
         for t in tables():
@@ -782,10 +791,13 @@ def settings_page(ui, settings: dict, all_plugins: list, store, current: Optiona
         while True:
             items = rows()
             cursor = max(0, min(cursor, len(items) - 1))
-            ui.set_overlay("Settings  ·  game_settings.json", _Sized(build))
+            ui.set_overlay("Your game options" if friend else "Settings  ·  game_settings.json", _Sized(build))
             action = ui.choose("[bold]Settings[/]", options)
             kind, item = items[cursor]
             plugin = item if kind == "game" else (item.plugin if kind == "table" else None)
+            if friend and action in ("add", "edit_table", "duplicate", "delete") or (friend and kind == "game" and action == "edit"):
+                ui.error("Tables and casino settings are the host's. Your game options are yours.")
+                continue
 
             if action == "up":
                 cursor = (cursor - 1) % len(items)

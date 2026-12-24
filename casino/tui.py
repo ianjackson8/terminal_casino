@@ -252,7 +252,7 @@ class HeadlessUI(BaseUI):
                 return value
         return raw
 
-    def ask(self, prompt: str, default: str = "") -> str:
+    def ask(self, prompt: str, default: str = "", secret: bool = False) -> str:
         suffix = f" [{default}]" if default else ""
         raw = input(f"  {Text.from_markup(prompt).plain}{suffix}: ").strip()
         return raw or default
@@ -361,6 +361,7 @@ class RichUI(BaseUI):
         self._options: Sequence[Option] = ()
         self._default: Optional[str] = None
         self._buffer: Optional[str] = None
+        self._secret = False                    # ask(secret=True): show dots, not the typed text (PINs)
         self._placeholder = ""
         self._flash: Optional[str] = None
         self._overlay = None
@@ -471,8 +472,9 @@ class RichUI(BaseUI):
             self._prompt, self._options, self._default = None, (), None
             self.refresh()
 
-    def ask(self, prompt: str, default: str = "") -> str:
+    def ask(self, prompt: str, default: str = "", secret: bool = False) -> str:
         self._prompt, self._options, self._buffer, self._placeholder = prompt, (), "", default
+        self._secret = secret
         self.refresh()
         try:
             while True:
@@ -487,7 +489,7 @@ class RichUI(BaseUI):
                     self._buffer += key
                 self.refresh()
         finally:
-            self._prompt, self._buffer, self._placeholder = None, None, ""
+            self._prompt, self._buffer, self._placeholder, self._secret = None, None, "", False
             self.refresh()
 
     def wait_key(self, prompt: str = "Press any key to continue") -> None:
@@ -560,7 +562,7 @@ class RichUI(BaseUI):
             if self._buffer is not None:
                 line.append("  ")
                 if self._buffer:
-                    line.append(self._buffer, "bold white")
+                    line.append("•" * len(self._buffer) if self._secret else self._buffer, "bold white")
                 elif self._placeholder:
                     line.append(self._placeholder, "grey50")
                 line.append("▌", "blink bold gold1")
@@ -679,7 +681,8 @@ class RichUI(BaseUI):
                 parts.append(row)
             for label, balance, where in ai:
                 colour = "bold magenta" if label.endswith("(AI)") else "bold cyan"
-                row = Text.assemble((label, colour), (f"  {money(balance)}", "green"), (f"  {where}", "grey62"))
+                row = Text.assemble((label, colour), (f"  {money(balance)}" if balance is not None else "", "green"),
+                                    (f"  {where}", "grey62"))
                 row.no_wrap, row.overflow = True, "ellipsis"
                 parts.append(row)
         n_lines = (4 + extra + (2 if len(p.history) > 1 else 0) + (1 + len(p.games_played) if p.games_played else 0)

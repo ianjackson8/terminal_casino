@@ -66,6 +66,8 @@ class Profile:
     intro_seen: bool = False            # has seen the first-time welcome
     kind: str = "human"                 # "agent": an AI player who joins through the MCP server
     pin: Optional[str] = None           # optional 4-digit PIN for joining over the network: "salt$sha256"
+    remote: bool = False                # made by a friend joining over the network (2.0): theirs to open
+    game_options: Dict[str, dict] = field(default_factory=dict)    # this player's own game options (2.0)
     games: Dict[str, GameStats] = field(default_factory=dict)
     history: List[dict] = field(default_factory=list)   # {"t", "game", "delta", "balance"}
 

@@ -1,0 +1,161 @@
+'''
+A casino session's link to the House (casino/house.py): start it if it isn't running, stay attached
+(that connection is this session's presence), claim the profile, say where we are, hear who else is here.
+'''
+
+from __future__ import annotations
+
+import itertools
+import json
+import os
+import signal
+import socket
+import subprocess
+import sys
+import threading
+import time
+from pathlib import Path
+from typing import Callable, List, Optional
+
+from casino.house import running_house
+
+
+class HouseError(Exception):
+    pass
+
+
+def start_house(root: Path) -> dict:
+    '''The running House's info, starting one in the background (--serve --auto) if there isn't one.'''
+    run_dir = root / "run"
+    info = running_house(run_dir)
+    if info is not None:
+        return info
+    run_dir.mkdir(parents=True, exist_ok=True)
+    with open(run_dir / "house.log", "a") as log:
+        subprocess.Popen([sys.executable, str(root / "main.py"), "--serve", "--auto"], cwd=root,
+                         stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True)
+    deadline = time.monotonic() + 8
+    while time.monotonic() < deadline:
+        time.sleep(0.1)
+        info = running_house(run_dir)
+        if info is not None:
+            return info
+    raise HouseError("the casino's House didn't start; see run/house.log")
+
+
+class HouseLink:
+    def __init__(self, info: dict, role: str, session: Optional[str] = None):
+        self.info, self.role = info, role
+        self.people: List[dict] = []
+        self.join: Optional[str] = None
+        self.code: Optional[str] = None
+        self.on_change: Callable[[], None] = lambda: None
+        self.on_closing: Callable[[], None] = lambda: None
+        self._ids = itertools.count(1)
+        self._pending = {}
+        self._lock = threading.Lock()
+        self._sock = socket.create_connection(("127.0.0.1", int(info["port"])), timeout=5)
+        self._sock.settimeout(None)
+        self._r = self._sock.makefile("rb")
+        self._reader = threading.Thread(target=self._read, daemon=True)
+        self._reader.start()
+        result = self._call("attach", role=role, session=session, pid=os.getpid())
+        self.session = result["session"]
+        self._take(result)
+
+    # ---- calls ----
+
+    def claim(self, name: str) -> Optional[str]:
+        '''Open `name` in this session. None if that's fine, else why not.'''
+        r = self._call("claim", args={"name": name})
+        return None if r.get("ok") else r.get("why", "that profile is in use")
+
+    def release(self) -> None:
+        self._try("release")
+
+    def where(self, where: str, table_id: Optional[str] = None) -> None:
+        self._try("where", args={"where": where, "table_id": table_id})
+
+    def reload(self) -> dict:
+        r = self._call("reload")
+        self.join = r.get("join")
+        return r
+
+    def close_casino(self) -> None:
+        self._call("close")
+
+    def others(self) -> List[dict]:
+        return [p for p in self.people if p.get("session") != self.session]
+
+    def close(self) -> None:
+        try:
+            self._sock.shutdown(socket.SHUT_RDWR)     # the reader's file keeps the socket open otherwise
+            self._sock.close()
+        except OSError:
+            pass
+
+    # ---- plumbing ----
+
+    def _try(self, op: str, **kw) -> Optional[dict]:
+        try:
+            return self._call(op, **kw)
+        except HouseError:
+            return None
+
+    def _call(self, op: str, timeout: float = 5.0, **kw) -> dict:
+        rid = next(self._ids)
+        box = {"event": threading.Event()}
+        with self._lock:
+            self._pending[rid] = box
+        try:
+            self._sock.sendall((json.dumps({"token": self.info["token"], "id": rid, "op": op, **kw}) + "\n").encode())
+        except OSError as err:
+            raise HouseError(f"lost the House: {err}") from err
+        if not box["event"].wait(timeout):
+            with self._lock:
+                self._pending.pop(rid, None)
+            raise HouseError(f"the House didn't answer {op}")
+        reply = box["reply"]
+        if not reply.get("ok"):
+            raise HouseError(reply.get("error") or "refused")
+        return reply.get("result") or {}
+
+    def _take(self, result: dict) -> None:
+        if "people" in result:
+            self.people = result["people"]
+        if "join" in result:
+            self.join = result["join"]
+        if "code" in result:
+            self.code = result["code"]
+
+    def _read(self) -> None:
+        for raw in self._r:
+            try:
+                msg = json.loads(raw)
+            except ValueError:
+                continue
+            if "event" in msg:
+                try:
+                    if msg["event"] == "who":
+                        self.people = msg.get("people") or []
+                        self.on_change()
+                    elif msg["event"] == "closing":
+                        self.on_closing()
+                except Exception:           # never let the UI's callback stop us hearing from the House
+                    pass
+                continue
+            with self._lock:
+                box = self._pending.pop(msg.get("id"), None)
+            if box is not None:
+                box["reply"] = msg
+                box["event"].set()
+        with self._lock:                         # the House went away: fail anything still waiting
+            for box in self._pending.values():
+                box["reply"] = {"ok": False, "error": "the House closed"}
+                box["event"].set()
+            self._pending.clear()
+
+
+def interrupt_self() -> None:
+    '''"Closing" from the House: behave as if Ctrl-C was pressed, so the session saves and leaves.'''
+    os.kill(os.getpid(), signal.SIGINT)

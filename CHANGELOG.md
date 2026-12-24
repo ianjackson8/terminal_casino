@@ -3,6 +3,24 @@
 All notable changes to Terminal Casino. Versions follow [semver](https://semver.org). Each game is
 versioned on its own (see the table under each release); `docs/GAME_SPEC.md` has its own version.
 
+## [2.0.0] — unreleased
+
+### The shared casino (in progress; see docs/plans/2.0-shared-casino.md)
+- **The House:** `python main.py` starts a background House that owns who's at the casino, and runs a full
+  casino session for every friend who joins. `python main.py --serve` keeps the casino open with no window
+  of your own; Ctrl-C there closes it for everyone.
+- **Friends get the same casino as you:** `python main.py --join [address] [code]` shows their own session,
+  run on the host's computer: the carousel, Bar, Stats, trophies and every game's full screen. Friends
+  need nothing but the casino itself.
+- **With or without you:** friends play any game while the casino is running, even after you cash out.
+  Cashing out while friends are playing asks whether to leave the casino open or close it for everyone.
+- **See who's where:** the Players panel lists everyone and what they're doing, and the carousel shows who's
+  at each table.
+- **Reconnects:** a friend whose window closes runs `--join` again and is back where they were, for two
+  minutes.
+- **Friends' profiles:** a friend can't open a profile made on the host's computer. A new friend profile
+  offers an optional PIN, and game options (Settings) are kept per profile.
+
 ## [1.4.0] — 2026-12-24
 
 ### Friends at the table (preview)

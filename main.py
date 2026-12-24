@@ -5,6 +5,7 @@ Author: Ian Jackson
 """
 
 import json
+import os
 import sys
 import time
 from pathlib import Path
@@ -22,6 +23,7 @@ from casino.pages import intro_page, settings_page, stats_page
 from casino.profiles import Profile, ProfileStore
 from casino.session import Player
 from casino.tables import build_tables, open_tables
+from casino.house_client import HouseError, HouseLink, interrupt_self, start_house
 from casino.table_server import TableServer
 from casino.tui import WAKE, esc, make_ui, money, net_text
 
@@ -73,14 +75,25 @@ def ordered_plugins(all_plugins: list, settings: dict) -> list:
     return sorted(all_plugins, key=lambda p: order.index(p.key) if p.key in order else len(order))
 
 
-def load_tables(all_plugins: list, settings: dict, log=None) -> list:
-    '''Every valid table (open or not), grouped by game.'''
-    return build_tables(ordered_plugins(all_plugins, settings), settings, log)
+def load_tables(all_plugins: list, settings: dict, log=None, player=None) -> list:
+    '''Every valid table (open or not), grouped by game. A player's own game options (2.0) go on top.'''
+    return build_tables(ordered_plugins(all_plugins, settings), with_options(settings, player), log)
+
+
+def with_options(settings: dict, player) -> dict:
+    mine = getattr(getattr(player, "profile", None), "game_options", None) or {}
+    if not mine:
+        return settings
+    merged = {k: dict(v) for k, v in (settings.get("game_options") or {}).items()}
+    for key, values in mine.items():
+        merged.setdefault(key, {}).update(values)
+    return {**settings, "game_options": merged}
 
 
 #== Profiles ==#
 
-def sign_in(ui, store: ProfileStore, settings: dict) -> Player:
+def sign_in(ui, store: ProfileStore, settings: dict, house: HouseLink = None, friend: bool = False) -> Player:
+    tries = 0
     while True:
         name = ui.ask("[bold]Your name[/] ([grey62]Enter to take a seat[/])").strip()
         if not name:
@@ -99,11 +112,32 @@ def sign_in(ui, store: ProfileStore, settings: dict) -> Player:
         if profile is not None and profile.is_agent:
             ui.error(f"{profile.name} is an AI player's profile. Pick another name.")
             continue
+        if friend and profile is not None and not profile.pin and not profile.remote:
+            ui.error(f"{profile.name} is a profile from the host's computer. Pick another name.")
+            continue
+        if friend and profile is not None and profile.pin:
+            if not profile.check_pin(ui.ask(f"[bold]PIN[/] for {esc(profile.name)}", secret=True)):
+                tries += 1
+                if tries >= 3:
+                    raise EOFError("too many wrong PINs")
+                ui.error("That PIN isn't right.")
+                continue
+        if house is not None:
+            why = house.claim(profile.name if profile is not None else name)
+            if why:
+                ui.error(f"{why}. Pick another name.")
+                continue
         if profile is not None:
             ui.log(f"Welcome back, [bold]{esc(profile.name)}[/]. Your balance is [green]{money(profile.balance)}[/].")
             return Player(profile, returning=True)
         buy_in = float(settings["init_balance"])
-        profile = Profile(name=name, balance=buy_in, bought_in=buy_in)
+        profile = Profile(name=name, balance=buy_in, bought_in=buy_in, remote=friend)
+        if friend:
+            pin = ui.ask("[bold]Set a 4-digit PIN[/] so nobody else can play as you ([grey62]Enter to skip[/])", secret=True)
+            while pin and not (len(pin) == 4 and pin.isdigit()):
+                ui.error("A PIN is 4 digits.")
+                pin = ui.ask("[bold]Set a 4-digit PIN[/] ([grey62]Enter to skip[/])", secret=True)
+            profile.set_pin(pin or None)
         ui.log(f"Welcome, [bold]{esc(name)}[/]. New profile — you buy in for [green]{money(buy_in)}[/].")
         return Player(profile)
 
@@ -139,9 +173,11 @@ def summary_table(player: Player) -> Table:
     return table
 
 
-def run_table(ui, table, player: Player, server: TableServer = None) -> bool:
+def run_table(ui, table, player: Player, server: TableServer = None, house: HouseLink = None) -> bool:
     '''Hand the terminal to a game at one of its tables, then take it back with the new balance.'''
     plugin = table.plugin
+    if house is not None:
+        house.where(f"playing {table.label}", table.id)
     balance_before = player.balance
     started = time.monotonic()
     remote = server.attach(table) if server is not None else None
@@ -164,6 +200,8 @@ def run_table(ui, table, player: Player, server: TableServer = None) -> bool:
     finally:
         if server is not None:
             server.detach()
+        if house is not None:
+            house.where("in the lobby")
         ui.start()
 
     label = table.label
@@ -232,8 +270,10 @@ def approve_joins(ui, server: TableServer) -> None:
 
 
 def lobby_loop(ui, all_plugins: list, settings: dict, store: ProfileStore, player: Player,
-               server: TableServer = None) -> None:
-    lobby = ui.lobby = Lobby(open_tables(load_tables(all_plugins, settings), settings))
+               server: TableServer = None, house: HouseLink = None, friend: bool = False) -> None:
+    lobby = ui.lobby = Lobby(open_tables(load_tables(all_plugins, settings, player=player), settings))
+    if house is not None:
+        lobby.occupants = lambda table_id: [p["name"] for p in house.others() if p.get("table_id") == table_id]
     all_games = [p.name for p in all_plugins]
     achieve = lambda **event: achievements.check(ui, player, all_games=all_games, **event)   # noqa: E731
 
@@ -275,17 +315,26 @@ def lobby_loop(ui, all_plugins: list, settings: dict, store: ProfileStore, playe
         elif action == "help":
             intro_page(ui, player, settings)
         elif action == "bar":
+            if house is not None:
+                house.where("at the bar")
             bar.visit(ui, player, on_drink=lambda cut_off: achieve(kind="drink", cut_off=cut_off,
                                                                     luck=bar.luck(player.profile)))
+            if house is not None:
+                house.where("in the lobby")
+        elif action == "settings" and friend:
+            mine = {"game_options": dict(player.profile.game_options)}
+            if settings_page(ui, mine, ordered_plugins(all_plugins, settings), store, current=player.name, friend=True):
+                player.profile.game_options = mine.get("game_options") or {}
+                player.dirty = True
+                lobby.set_tables(open_tables(load_tables(all_plugins, settings, log=log_to(ui), player=player), settings))
+                ui.log("[green]Your game options are saved.[/]")
         elif action == "settings":
             if settings_page(ui, settings, ordered_plugins(all_plugins, settings), store, current=player.name):
                 save_settings(settings)
-                lobby.set_tables(open_tables(load_tables(all_plugins, settings, log=log_to(ui)), settings))
+                lobby.set_tables(open_tables(load_tables(all_plugins, settings, log=log_to(ui), player=player), settings))
                 ui.log("[green]Settings saved.[/]")
-                if server is not None and (server.guest_addr is None or
-                                           (server.guest_addr[0] != "127.0.0.1") != bool(settings.get("lan_enabled")) or
-                                           server.guest_addr[1] != int(settings.get("lan_port") or 47100)):
-                    announce_guests(ui, server)
+                if house is not None:
+                    announce_friends(ui, house, reload=True)
         elif action == "save":
             save_player(ui, store, player)
         elif action == "rebuy":
@@ -294,8 +343,19 @@ def lobby_loop(ui, all_plugins: list, settings: dict, store: ProfileStore, playe
         elif action == "pay":
             loanshark.pay(ui, player)
         elif action == "quit":
-            if ui.choose("Cash out and leave the casino?", [("y", "y", "Cash out"), ("n", "n", "Stay")]) != "y":
+            others = [p for p in house.others() if p.get("friend")] if house is not None and not friend else []
+            if others:
+                names = ", ".join(p["name"] for p in others[:3]) + (f" and {len(others) - 3} more" if len(others) > 3 else "")
+                answer = ui.choose(f"Cash out? {esc(names)} {'is' if len(others) == 1 else 'are'} still playing.",
+                                   [("y", "y", "Cash out (the casino stays open)"),
+                                    ("c", "close", "Close the casino for everyone"), ("n", "n", "Stay")])
+                if answer == "n":
+                    continue
+                close_for_all = answer == "close"
+            elif ui.choose("Cash out and leave the casino?", [("y", "y", "Cash out"), ("n", "n", "Stay")]) != "y":
                 continue
+            else:
+                close_for_all = False
             if player.dirty and not autosave:
                 answer = ui.choose("Save your profile before leaving?",
                                    [("y", "y", "Save"), ("n", "n", "Don't save"), ("esc", "c", "Cancel")], default="y")
@@ -304,6 +364,11 @@ def lobby_loop(ui, all_plugins: list, settings: dict, store: ProfileStore, playe
                 if answer == "y" and not save_player(ui, store, player):
                     continue
             loanshark.farewell(ui, player)
+            if close_for_all:
+                try:
+                    house.close_casino()
+                except HouseError:
+                    pass
             return
         elif action == "play" or action.isdigit():
             if action != "play" and not lobby.pick_table(int(action) - 1):
@@ -315,7 +380,7 @@ def lobby_loop(ui, all_plugins: list, settings: dict, store: ProfileStore, playe
                 ui.error(f"{table.label} needs at least {money(table.min_bet)} — you have {money(player.balance)}.")
                 continue
             before = player.balance
-            if run_table(ui, table, player, server):
+            if run_table(ui, table, player, server, house):
                 delta = player.balance - before
                 bar.after_round(ui, player, delta)
                 achieve(kind="round", delta=delta, before=before, min_bet=table.min_bet)
@@ -341,23 +406,41 @@ def start_table_server(ui, store: ProfileStore, settings: dict, player: Player):
         text = {"pending": "asking to join", "approved": f"waiting at {table}", "seated": f"at {table}"}[agent.status]
         return text if agent.connected else text + " · offline"
 
-    ui.ai_players = lambda: [(a.label, a.profile.balance, where(a)) for a in server.players()]
-    ui.guest_line = server.guest_line
-    announce_guests(ui, server)
+    ui.agents = lambda: [(a.label, a.profile.balance, where(a)) for a in server.players()]
     return server
 
 
-def announce_guests(ui, server: TableServer) -> None:
-    '''(Re)start the listener for friends (--join) and say where it is.'''
-    addr = server.start_guests()
-    if addr is None:
-        return
-    if addr[0] == "127.0.0.1":
-        ui.log(f"[grey62]Friends can join from another terminal on this computer: "
-               f"python main.py --join · code {esc(server.guest_line().split('code ')[1])}. "
-               "Turn on 'Friends on network' in Settings (G) for other computers.[/]")
+def show_players(ui, house: HouseLink = None, friend: bool = False) -> None:
+    '''The Wallet panel's Players: friends and others at the casino (from the House), then AI players.'''
+    def players():
+        people = []
+        if house is not None:
+            for p in house.others():
+                where = p.get("where") or ""
+                people.append((p["name"], None, where if p.get("online", True) else where + " · offline"))
+        return people + (ui.agents() if getattr(ui, "agents", None) else [])
+    ui.ai_players = players
+    ui.guest_line = (lambda: house.join) if house is not None and not friend else None
+    if house is not None:
+        house.on_change = ui.refresh
+
+
+def announce_friends(ui, house: HouseLink, reload: bool = False) -> None:
+    '''Say where friends join (python main.py --join); after a Settings change, reopen the port first.'''
+    if reload:
+        try:
+            house.reload()
+        except HouseError as err:
+            ui.log(f"[yellow]Couldn't reopen the friends' port: {esc(err)}[/]")
+            return
+    line = house.join
+    if not line:
+        ui.log("[yellow]Friends can't join this visit: the friends' port is busy.[/]")
+    elif line.startswith("this computer"):
+        ui.log(f"[grey62]Friends can join from another terminal on this computer: python main.py --join · "
+               f"code {esc(line.split('code ')[1])}. Turn on 'Friends on network' in Settings (G) for other computers.[/]")
     else:
-        ui.log(f"[cyan]Friends can join:[/] python main.py --join {esc(server.guest_line().replace(' · code ', ' '))}")
+        ui.log(f"[cyan]Friends can join:[/] python main.py --join {esc(line.replace(' · code ', ' '))}")
 
 
 def log_to(ui):
@@ -369,18 +452,30 @@ def main() -> None:
     if any(arg in ("--version", "-V") for arg in sys.argv[1:]):
         print(f"Terminal Casino {__version__}")
         return
-    if "--join" in sys.argv[1:]:
-        from casino import guest            # a friend's terminal: play at someone else's casino
-        args = sys.argv[sys.argv.index("--join") + 1:]
-        sys.exit(guest.main(args))
+    if "--serve" in sys.argv[1:]:             # the House alone: the casino stays open for friends
+        from casino.house import serve
+        sys.exit(serve(ROOT, load_settings, auto="--auto" in sys.argv[1:]))
+    if "--join" in sys.argv[1:]:              # a friend's window onto someone else's casino
+        from casino import terminal_client
+        sys.exit(terminal_client.main(sys.argv[sys.argv.index("--join") + 1:]))
+    # a friend's own session, run by the House in a pty (casino/house.py)
+    session = sys.argv[sys.argv.index("--session") + 1] if "--session" in sys.argv[1:-1] else None
+    friend = session is not None
     settings = load_settings()
     store = ProfileStore(PROFILES_DIR)
     ui = make_ui()
-    player = server = None
+    player = server = house = None
     try:
         ui.start()
+        try:
+            house = HouseLink(start_house(ROOT), "guest" if friend else "local", session)
+            house.on_closing = interrupt_self
+        except (HouseError, OSError) as err:
+            if friend:
+                raise
+            ui.log(f"[yellow]Friends can't join this visit: {esc(err)}[/]")
         # games travel with the release: install any this version is missing (first launch of a clone)
-        if needed(load_lock(), PLUGINS_DIR):
+        if not friend and needed(load_lock(), PLUGINS_DIR):
             ui.splash_info = "Installing games…"
             ui.refresh()
             ensure_games(__version__, log=log_to(ui), plugins_dir=PLUGINS_DIR)
@@ -389,16 +484,22 @@ def main() -> None:
         ui.splash_info = (f"New players buy in for [bold]{money(settings['init_balance'])}[/]  ·  "
                           f"{n} table{'s' if n != 1 else ''} open")
         ui.regulars = store.all()
-        player = sign_in(ui, store, settings)
+        show_players(ui, house, friend)
+        if house is not None and not friend:
+            announce_friends(ui, house)
+        player = sign_in(ui, store, settings, house, friend)
         ui.player = player
-        server = start_table_server(ui, store, settings, player)
-        lobby_loop(ui, all_plugins, settings, store, player, server)
+        if not friend:
+            server = start_table_server(ui, store, settings, player)
+        lobby_loop(ui, all_plugins, settings, store, player, server, house, friend)
     except (KeyboardInterrupt, EOFError):
         if player is not None and settings.get("autosave", True) and player.dirty:
             save_player(ui, store, player, quiet=True)
     finally:
         if server is not None:
             server.stop()
+        if house is not None:
+            house.close()
         ui.stop()
 
     if player is not None:

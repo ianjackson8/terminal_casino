@@ -34,6 +34,7 @@ class Lobby:
         self.game = 0
         self.offset = 0.0               # slide animation: +1 = the centre card starts one slot to the right
         self._picked: Dict[str, int] = {}
+        self.occupants = lambda table_id: []     # 2.0: who else is playing at a table (names), from the House
         self.set_tables(tables)
 
     def set_tables(self, tables: list) -> None:
@@ -435,6 +436,11 @@ def render_lobby(lobby: Lobby, balance: float, money, bet_range, rules_summary, 
         stakes = Text(bet_range(t, money), "cyan" if can_play else "grey42")
         if not can_play:
             stakes.append("  not enough chips", "red")
-        grid.add_row(pointer, num, name, stakes, Text(rules_summary(t), "grey62"), style=style)
+        notes = Text(rules_summary(t), "grey62")
+        here = lobby.occupants(t.id)
+        if here:
+            notes = Text.assemble(("● " + ", ".join(here[:3]) + (f" +{len(here) - 3}" if len(here) > 3 else ""), "bold cyan"),
+                                  ("  " if notes.plain else "", ""), notes)
+        grid.add_row(pointer, num, name, stakes, notes, style=style)
     parts.append(Align.center(grid))
     return Group(*parts)

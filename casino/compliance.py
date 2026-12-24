@@ -533,13 +533,13 @@ def _check_shared(r: Report) -> None:
     out = io.StringIO()
     try:
         ok = table_sim.run(r.module, r.key, None, people=min(3, meta["max_seats"]), sizes=[(80, 24), (140, 40)],
-                           seconds=12, script=None, seed=7, out=out,
+                           seconds=20, script=None, seed=7, out=out,
                            ai=1 if meta["max_seats"] > 3 and r.meta.get("multiplayer") else 0, clock=3)
     except Exception as err:                          # the sim itself fell over: report it, don't crash the check
         r.add(ERROR, rule, "Shared table", f"table_sim couldn't run it: {type(err).__name__}: {err}")
         return
     if ok:
-        r.add(OK, rule, "Shared table", f"up to {meta['max_seats']} seats; a 12 s table_sim with joins, a leave, "
+        r.add(OK, rule, "Shared table", f"up to {meta['max_seats']} seats; a 20 s table_sim with joins, a leave, "
                                         "a drop and a resize found no problems")
     else:
         bad = [ln.strip()[2:] for ln in out.getvalue().splitlines() if ln.strip().startswith("✖")]

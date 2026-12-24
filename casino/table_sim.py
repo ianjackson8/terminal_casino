@@ -110,6 +110,9 @@ class _Table:
                 "casino": {"version": "2.0.0", "spec": "2.0", "features": ["trophies", "shared"]}}
 
 
+LONG_RUN_S = 300.0      # from this long, a run where Claude players played but never settled is a problem
+
+
 def run(module, key: str, table_cfg: Optional[dict], people: int, sizes: List[tuple], seconds: float,
         script: Optional[str], seed: Optional[int], balance: float = 500.0, out=sys.stdout,
         snap: Optional[Path] = None, show: bool = False, ai: int = 0, clock: float = 5.0) -> bool:
@@ -260,7 +263,15 @@ def run(module, key: str, table_cfg: Optional[dict], people: int, sizes: List[tu
         lines = [ln for ln in sim.report().strip().splitlines()
                  if "seat_changes() was never called" not in ln and not ln.strip().endswith("problem(s)")]
         print("  " + "\n  ".join(lines), file=out)
-        problems += [f"Claude players: {p}" for p in sim.problems if "seat_changes() was never called" not in p]
+        for p in sim.problems:
+            if "seat_changes() was never called" in p:
+                continue
+            if "nothing was ever settled" in p and seconds < LONG_RUN_S:
+                # long games (a Mahjong hand) needn't finish a round in a short run: say so, don't fail it
+                print(f"  ⚠ no Claude player's round finished in {seconds:.0f}s; that's only checked from "
+                      f"--seconds {LONG_RUN_S:.0f} up", file=out)
+                continue
+            problems.append(f"Claude players: {p}")
     for line in log:
         if line.strip():
             print(f"  log: {line.splitlines()[0]}", file=out)

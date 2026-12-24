@@ -3,14 +3,14 @@
     "games": {
         "ai_blackjack": {
             "name": "Blackjack",
-            "version": "5.5.0",
-            "tag": "v5.5.0",
+            "version": "5.6.0",
+            "tag": "v5.6.0",
             "source": "https://github.com/ianjackson8/ai_blackjack.git"
         },
         "baccarat": {
             "name": "Baccarat",
-            "version": "1.4.0",
-            "tag": "v1.4.0",
+            "version": "1.4.1",
+            "tag": "v1.4.1",
             "source": "~/Documents/Misc/casino-games/baccarat"
         },
         "craps": {

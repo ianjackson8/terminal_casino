@@ -21,6 +21,7 @@ import errno
 import fcntl
 import json
 import os
+import re
 import pty
 import secrets
 import select
@@ -640,7 +641,7 @@ class House:
                     return reply({"ok": False, "error": "that join code isn't right: it's shown in the host's lobby"})
                 with self.lock:
                     self._fails.pop(ip, None)
-                seat = self._spawn(ip, size)
+                seat = self._spawn(ip, size, hello)
             reply({"ok": True, "resume": seat.token, "session": seat.sid})
             with seat.lock:
                 old, seat.sock, seat.dropped_at = seat.sock, sock, None
@@ -662,13 +663,20 @@ class House:
             except OSError:
                 pass
 
-    def _spawn(self, ip: str, size: tuple) -> Seat:
-        '''A friend's own casino session: main.py --session in a pseudo-terminal.'''
+    def _spawn(self, ip: str, size: tuple, hello: Optional[dict] = None) -> Seat:
+        '''A friend's own casino session: main.py --session in a pseudo-terminal, set up to draw for the
+        friend's terminal (its TERM, its 24-bit colour support or not, its background colour).'''
+        hello = hello or {}
         sid = f"friend-{secrets.token_hex(3)}"
-        env = dict(os.environ, TERM="xterm-256color", COLORTERM="truecolor", CASINO_SESSION=sid,
-                   CASINO_FRIEND_IP=ip)
-        env.pop("COLUMNS", None)
-        env.pop("LINES", None)
+        term = str(hello.get("term") or "xterm-256color")
+        term = term if re.fullmatch(r"[A-Za-z0-9._+-]{1,40}", term) else "xterm-256color"
+        env = dict(os.environ, TERM=term, CASINO_SESSION=sid, CASINO_FRIEND_IP=ip)
+        for name in ("COLUMNS", "LINES", "COLORTERM", "COLORFGBG", "CASINO_TERM_BG"):
+            env.pop(name, None)
+        if str(hello.get("colorterm") or "") in ("truecolor", "24bit"):
+            env["COLORTERM"] = "truecolor"
+        if re.fullmatch(r"#[0-9a-fA-F]{6}", str(hello.get("bg") or "")):
+            env["CASINO_TERM_BG"] = hello["bg"]
         argv = [sys.executable, str(self.root / "main.py"), "--session", sid]
         pid, fd = pty.fork()
         if pid == 0:                                          # the child: become the friend's casino

@@ -106,7 +106,7 @@ class Session:
     def __init__(self, target: str, table: dict | None = None, cols: int = 140, rows: int = 40,
                  balance: float = 500.0, player: str = "Alex", python: str = sys.executable,
                  remote: int = 0, clock: float = 10.0, people: int = 0, views: str | None = None,
-                 extra: list | None = None):
+                 extra: list | None = None, env: dict | None = None):
         if target == "casino":
             argv = [python, "main.py", *(extra or [])]
         else:
@@ -126,6 +126,11 @@ class Session:
         if self.pid == 0:
             os.chdir(ROOT)
             os.environ.update(TERM="xterm-256color", COLORTERM="truecolor")
+            for name, value in (env or {}).items():     # e.g. {"COLORTERM": None} for a 256-colour terminal
+                if value is None:
+                    os.environ.pop(name, None)
+                else:
+                    os.environ[name] = value
             os.execv(python, argv)
         fcntl.ioctl(self.fd, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0))
         self.screen = pyte.Screen(cols, rows)

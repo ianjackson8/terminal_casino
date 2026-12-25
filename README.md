@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <img alt="Version 2.0.0" src="https://img.shields.io/badge/version-2.0.0-FFD700?style=flat-square&labelColor=0B3D2E">
+  <img alt="Version 2.1.0" src="https://img.shields.io/badge/version-2.1.0-FFD700?style=flat-square&labelColor=0B3D2E">
   <img alt="Python 3.10+" src="https://img.shields.io/badge/python-3.10%2B-0B3D2E?style=flat-square&logo=python&logoColor=FFD700">
   <img alt="Built with Rich" src="https://img.shields.io/badge/built%20with-rich-0B3D2E?style=flat-square">
   <img alt="Games: 8" src="https://img.shields.io/badge/games-8%20%C2%B7%20blackjack%20%C2%B7%20roulette%20%C2%B7%20baccarat%20%C2%B7%20craps%20%C2%B7%20slots%20%C2%B7%20hold'em%20%C2%B7%20video%20poker%20%C2%B7%20mahjong-FFD700?style=flat-square&labelColor=0B3D2E">
@@ -136,6 +136,11 @@ Every game follows the same house style from the [plugin spec](docs/GAME_SPEC.md
 - cards that slide in face down and flip
 - chip stacks for your bets, and WIN / LOSE badges
 - `?` for the rules, `Q` to leave, and a session summary on the way out
+
+It looks right on any terminal. **Appearance** in Settings is *Auto* (it follows your terminal's background),
+*Dark* (the casino paints its own dark background) or *Light* (suited to a white terminal: text that would be
+too light there is darkened). Colours are converted to what your terminal can show, so 256-colour terminals
+like macOS Terminal draw the felt green, not teal. Friends get their own Appearance in their Settings.
 
 ### Tables, configured by the house
 

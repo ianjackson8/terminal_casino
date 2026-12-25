@@ -3,6 +3,21 @@
 All notable changes to Terminal Casino. Versions follow [semver](https://semver.org). Each game is
 versioned on its own (see the table under each release); `docs/GAME_SPEC.md` has its own version.
 
+## [2.1.0] — unreleased
+
+### Appearance
+- **Appearance** in Settings: *Auto* follows the terminal's background (the casino asks the terminal, else
+  reads `$COLORFGBG`), *Dark* paints the casino's dark background behind everything, *Light* keeps a white
+  terminal's background and darkens text that would be too light on it, keeping its colour. Felt, cards and
+  chips are unchanged. A friend's Appearance is kept in their profile. Every screen follows it, the casino's
+  and every game's, with no change to the games (casino/appearance.py).
+
+### Fixed
+- Shared tables on terminals without 24-bit colour (macOS Terminal): the felt turned bright teal and text
+  nearly vanished, because shared-table screens always sent 24-bit colour codes. Each person's session now
+  converts colours to what their terminal shows, and a friend's `--join` tells the House their terminal's
+  colour support instead of the House assuming 24-bit (#3).
+
 ## [2.0.0] — 2026-12-24
 
 ### The shared casino ([plan](docs/plans/2.0-shared-casino.md))

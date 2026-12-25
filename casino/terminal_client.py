@@ -80,6 +80,17 @@ def save_token(host: str, port: int, token: Optional[str]) -> None:
         pass
 
 
+def terminal_info() -> dict:
+    '''What this terminal is, so the friend's session (in a pty on the host) draws for it: its colour
+    support and its background colour (for Appearance: Auto).'''
+    from casino import appearance
+    bg = appearance.query_background() or appearance.env_background()
+    info = {"term": os.environ.get("TERM") or "xterm-256color", "colorterm": os.environ.get("COLORTERM", "")}
+    if bg is not None:
+        info["bg"] = appearance.hex_of(bg)
+    return info
+
+
 def connect(host: str, port: int, hello: dict) -> Tuple[socket.socket, dict]:
     sock = socket.create_connection((host, port), timeout=8)
     sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
@@ -156,11 +167,12 @@ def main(args: List[str]) -> int:
         print("--join needs a terminal.")
         return 2
     cols, rows = size()
+    term = terminal_info()
     sock = reply = None
     token = saved_token(host, port)
     if token:                    # this window closed mid-visit: pick the same session back up
         try:
-            sock, reply = connect(host, port, {"op": "hello", "resume": token, "cols": cols, "rows": rows})
+            sock, reply = connect(host, port, {"op": "hello", "resume": token, "cols": cols, "rows": rows, **term})
         except (Gone, OSError):
             save_token(host, port, None)
     if sock is None and not code:
@@ -171,7 +183,7 @@ def main(args: List[str]) -> int:
             return 1
     try:
         if sock is None:
-            sock, reply = connect(host, port, {"op": "hello", "code": code, "cols": cols, "rows": rows})
+            sock, reply = connect(host, port, {"op": "hello", "code": code, "cols": cols, "rows": rows, **term})
     except Gone as err:
         print(f"Couldn't join: {err}.")
         return 1
@@ -220,7 +232,7 @@ def reconnect(host: str, port: int, token: str):
     while time.monotonic() < deadline:
         cols, rows = size()
         try:
-            return connect(host, port, {"op": "hello", "resume": token, "cols": cols, "rows": rows})[0], b""
+            return connect(host, port, {"op": "hello", "resume": token, "cols": cols, "rows": rows, **term})[0], b""
         except Gone as err:
             if err.final:
                 return None, b""

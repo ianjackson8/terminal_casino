@@ -16,7 +16,7 @@ from rich.text import Text
 
 from casino import __version__
 from casino.bundle import ensure_games, load_lock, needed
-from casino import achievements, bar, loanshark
+from casino import achievements, appearance, bar, loanshark
 from casino.carousel import Lobby
 from casino.loader import discover_plugins
 from casino.pages import intro_page, settings_page, stats_page
@@ -416,15 +416,18 @@ def lobby_loop(ui, all_plugins: list, settings: dict, store: ProfileStore, playe
             if house is not None:
                 house.where("in the lobby")
         elif action == "settings" and friend:
-            mine = {"game_options": dict(player.profile.game_options)}
+            mine = {"game_options": dict(player.profile.game_options), "appearance": player.profile.appearance}
             if settings_page(ui, mine, ordered_plugins(all_plugins, settings), store, current=player.name, friend=True):
                 player.profile.game_options = mine.get("game_options") or {}
+                player.profile.appearance = mine.get("appearance") or "auto"
+                appearance.apply(player.profile.appearance)
                 player.dirty = True
                 lobby.set_tables(open_tables(load_tables(all_plugins, settings, log=log_to(ui), player=player), settings))
                 ui.log("[green]Your game options are saved.[/]")
         elif action == "settings":
             if settings_page(ui, settings, ordered_plugins(all_plugins, settings), store, current=player.name):
                 save_settings(settings)
+                appearance.apply(settings.get("appearance", "auto"))
                 lobby.set_tables(open_tables(load_tables(all_plugins, settings, log=log_to(ui), player=player), settings))
                 ui.log("[green]Settings saved.[/]")
                 if house is not None:
@@ -550,6 +553,11 @@ def main() -> None:
     friend = session is not None
     settings = load_settings()
     store = ProfileStore(PROFILES_DIR)
+    if sys.stdout.isatty():          # colours to suit this terminal (casino/appearance.py), before any screen
+        bg = appearance.env_background() if friend else (appearance.query_background() or appearance.env_background())
+        screen_out = appearance.install("auto" if friend else settings.get("appearance", "auto"), bg)
+        import atexit
+        atexit.register(screen_out.restore)
     ui = make_ui()
     player = server = house = None
     try:
@@ -576,6 +584,8 @@ def main() -> None:
             announce_friends(ui, house)
         player = sign_in(ui, store, settings, house, friend)
         ui.player = player
+        if friend:
+            appearance.apply(player.profile.appearance)
         if house is not None:      # a hand finished after this player's session dropped: book it now
             house.on_settle = lambda net, note: (setattr(player, "balance", max(0.0, player.balance + net)),
                                                  setattr(player, "dirty", True),

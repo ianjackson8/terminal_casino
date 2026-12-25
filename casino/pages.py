@@ -395,7 +395,12 @@ def intro_page(ui, player, settings: dict) -> None:
 
 #== Settings page ==#
 
+APPEARANCE = {"key": "appearance", "label": "Appearance", "kind": "choice", "choices": ["auto", "dark", "light"],
+              "default": "auto", "desc": "Auto follows your terminal · Dark paints the casino's background · "
+                                         "Light suits a white terminal"}
+
 FIELDS = [
+    APPEARANCE,
     {"key": "init_balance", "label": "Starting balance", "kind": "money", "min": 1,
      "desc": "Buy-in for new profiles"},
     {"key": "autosave", "label": "Autosave", "kind": "bool",
@@ -422,6 +427,8 @@ def _fmt(kind: str, value) -> Text:
         return Text("● on", "bold green3") if value else Text("○ off", "grey50")
     if kind == "money":
         return Text(money(value), "bold")
+    if kind == "choice":
+        return Text(str(value).capitalize(), "bold")
     return Text(str(value), "bold")
 
 
@@ -599,12 +606,12 @@ def settings_page(ui, settings: dict, all_plugins: list, store, current: Optiona
 
     def rows():
         if friend:
-            items = []
+            items = [("field", APPEARANCE)]
             for plugin in all_plugins:
                 if plugin.options:
                     items.append(("game", plugin))
                     items += [("option", (plugin, name)) for name in plugin.options]
-            return items or [("game", p) for p in all_plugins[:1]]
+            return items
         items = [("field", f) for f in FIELDS]
         by_game = {}
         for t in tables():
@@ -812,7 +819,18 @@ def settings_page(ui, settings: dict, all_plugins: list, store, current: Optiona
                 if changed():
                     if ui.choose("Discard your changes?", [("y", "y", "Discard"), ("n", "n", "Keep editing")]) != "y":
                         continue
+                if work.get("appearance") != settings.get("appearance"):
+                    from casino import appearance as look
+                    look.apply(settings.get("appearance", "auto"))
                 return False
+            elif action in ("edit", "left", "right") and kind == "field" and item["kind"] == "choice":
+                choices = item["choices"]
+                now = work.get(item["key"], item.get("default"))
+                step = -1 if action == "left" else 1
+                work[item["key"]] = choices[((choices.index(now) if now in choices else 0) + step) % len(choices)]
+                if item["key"] == "appearance":
+                    from casino import appearance as look
+                    look.apply(work[item["key"]])            # see it straight away; Esc puts it back
             elif action == "edit" and kind == "field":
                 if item["kind"] == "bool":
                     work[item["key"]] = not work.get(item["key"])

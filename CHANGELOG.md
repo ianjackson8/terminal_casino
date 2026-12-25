@@ -3,7 +3,7 @@
 All notable changes to Terminal Casino. Versions follow [semver](https://semver.org). Each game is
 versioned on its own (see the table under each release); `docs/GAME_SPEC.md` has its own version.
 
-## [2.1.0] — unreleased
+## [2.1.0] — 2026-12-25
 
 ### Appearance
 - **Appearance** in Settings: *Auto* follows the terminal's background (the casino asks the terminal, else

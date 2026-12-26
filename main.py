@@ -237,6 +237,10 @@ def run_table(ui, table, player: Player, server: TableServer = None, house: Hous
     return True
 
 
+LEAVE_WAIT_S = 630     # after Ctrl-C, wait this long for the House to stand us up: it holds a seat whose round is
+                       # still in play for up to casino.shared.HOLD_MAX_S (600 s); a second Ctrl-C walks away (#15)
+
+
 def run_shared_table(ui, table, player: Player, house: HouseLink) -> bool:
     '''Sit at a shared table (2.0, GAME_SPEC §3.10): the House runs the game; this terminal becomes this
     seat's screen. Each round's result lands in the wallet as it's settled. Ctrl-C asks to leave; a
@@ -273,7 +277,7 @@ def run_shared_table(ui, table, player: Player, house: HouseLink) -> bool:
                     resized[0] = False
                     s = shutil.get_terminal_size((80, 24))
                     link.send(b"r", json.dumps({"cols": s.columns, "rows": s.lines}).encode())
-                if leave_asked and time.monotonic() - leave_asked > 30:
+                if leave_asked and time.monotonic() - leave_asked > LEAVE_WAIT_S:   # the House never answered
                     reason = "walked away"
                     break
                 ready, _, _ = select.select([link.sock, fd], [], [], 0.25)
@@ -537,6 +541,23 @@ def show_players(ui, house: HouseLink = None, friend: bool = False) -> None:
         house.on_change = ui.refresh
 
 
+def keep_on_hangup(store: ProfileStore, player: Player, settings: dict, friend: bool) -> None:
+    '''The terminal went away (a friend's connection dropped and never came back, so the House ends their
+    session; or the host closed the window): save the visit before going, so nothing settled is lost (#5).
+    A friend's visit is always kept; the host's follows Autosave.'''
+    import signal
+
+    def hung_up(*_):
+        if player.dirty and (friend or settings.get("autosave", True)):
+            try:
+                store.save(player.profile)
+            except OSError:
+                pass
+        os._exit(0)
+    if hasattr(signal, "SIGHUP"):
+        signal.signal(signal.SIGHUP, hung_up)
+
+
 def send_money(ui, house: HouseLink, player: Player) -> None:
     '''2.2: give some of your balance to someone else in the casino.'''
     names = sorted({p["name"] for p in house.others() if p.get("name")}, key=str.lower)[:9]
@@ -698,6 +719,7 @@ def main() -> None:
             announce_friends(ui, house)
         player = sign_in(ui, store, settings, house, friend)
         ui.player = player
+        keep_on_hangup(store, player, settings, friend)
         if friend:
             appearance.apply(player.profile.appearance)
         if house is not None:      # a hand finished after this player's session dropped: book it now

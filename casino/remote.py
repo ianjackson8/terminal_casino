@@ -141,6 +141,7 @@ class BettingWindow:
 
     def close(self) -> Dict[str, list]:
         with self._table._lock:
+            early = time.monotonic() < self.deadline - 0.5    # a person ended betting before time was up
             self.closed = True
             for p in self._table.players:
                 if p.id not in self._ready and not self._bets.get(p.id):
@@ -148,6 +149,8 @@ class BettingWindow:
                         pass
                     elif getattr(self._table.backend, "tracks_seen", False) and p.id not in self._seen:
                         self._table._notify("on_missed", p)  # closed before they were ever told: not their fault
+                    elif early:
+                        self._table._notify("on_missed", p)  # someone closed it before the clock ran out (#11)
                     else:
                         self._table._timed_out(p)
                 else:

@@ -274,8 +274,8 @@ class TableServer:
         with self.cond:
             a = self._agent(player)
             if a is not None:
-                a.events.append("Betting opened and closed before you checked in (the table moved on quickly). "
-                                "Bets you already had on the table stayed up. This doesn't count as a timeout.")
+                a.events.append("Betting closed before you'd placed a bet (the table moved on before your time "
+                                "was up). Bets you already had down stayed up. This doesn't count as a timeout.")
             self.cond.notify_all()
 
     def on_timeout(self, player) -> None:

@@ -33,13 +33,19 @@ def seat_count(lobby: "Lobby", t, wide: bool = False) -> Text:
     shared = getattr(t.plugin, "shared", None)
     if shared:
         cap = int(shared.get("max_seats") or 1)
-        taken = min(cap, int((lobby.seats(t.id) or [0])[0]))
+        seats_rule = (t.rules or {}).get("seats")             # a table with fewer seats (Hold'em heads-up, #13)
+        if isinstance(seats_rule, int) and 1 <= seats_rule < cap:
+            cap = seats_rule
+        here = int((lobby.seats(t.id) or [0])[0])
+        taken, waiting = min(cap, here), max(0, here - cap)   # past the cap, the game has them wait for a seat
         style = "bold red" if taken >= cap else ("bold cyan" if taken else "grey50")
         out = Text(f"{taken}/{cap}", style)
         if wide and cap <= 8:
             out.append(" " + "●" * taken, style).append("○" * (cap - taken), "grey42")
-        elif taken >= cap:
+        elif taken >= cap and not waiting:
             out.append(" full", style)
+        if waiting:
+            out.append(f" +{waiting} waiting", "yellow")
         return out
     n = lobby.playing(t.id)
     return Text(f"{n} playing", "bold cyan") if n else Text("")

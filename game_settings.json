@@ -273,6 +273,36 @@
                 "faan_limit": 8,
                 "payment": "shooter"
             }
+        },
+        {
+            "id": "coin_pusher",
+            "game": "coin_pusher",
+            "name": "Arcade",
+            "min_bet": 1,
+            "max_bet": 1,
+            "rules": {
+                "jackpot": true
+            }
+        },
+        {
+            "id": "cp_classic",
+            "game": "coin_pusher",
+            "name": "Classic",
+            "min_bet": 1,
+            "max_bet": 1,
+            "rules": {
+                "jackpot": false
+            }
+        },
+        {
+            "id": "cp_high_roller",
+            "game": "coin_pusher",
+            "name": "High Roller",
+            "min_bet": 10,
+            "max_bet": 10,
+            "rules": {
+                "jackpot": true
+            }
         }
     ],
     "disabled_tables": [],

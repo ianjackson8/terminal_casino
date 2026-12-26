@@ -13,6 +13,12 @@
             "tag": "v1.4.1",
             "source": "~/Documents/Misc/casino-games/baccarat"
         },
+        "coin_pusher": {
+            "source": "~/Documents/Misc/casino-games/coin_pusher",
+            "tag": "v1.0.0",
+            "version": "1.0.0",
+            "name": "Coin Pusher"
+        },
         "craps": {
             "name": "Craps",
             "version": "1.4.0",

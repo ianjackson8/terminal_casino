@@ -36,7 +36,7 @@ The lobby is a carousel. The game you're on sits in the middle in a gold frame, 
 
 ## What it does
 
-- **Runs a casino floor, not a menu.** Blackjack, Roulette, Baccarat, Craps, Slots, Texas Hold'em, Video Poker and Mahjong, each at one or more tables, like a $5 table, a high-roller room and a single-deck variant. Each table has its own stakes and rules.
+- **Runs a casino floor, not a menu.** Blackjack, Roulette, Baccarat, Craps, Slots, Texas Hold'em, Video Poker, Mahjong and Coin Pusher, each at one or more tables, like a $5 table, a high-roller room and a single-deck variant. Each table has its own stakes and rules.
 - **Keeps one wallet across every game.** Your balance moves from table to table, and the casino records every result.
 - **Remembers you.** Type your name and you're back where you left off: balance, lifetime stats, history and trophies, ranked on a leaderboard. It autosaves, or you can save by hand.
 - **Lets anyone add a game.** Drop a folder into `plugins/`, run the checker, and it's on the floor. Games stay runnable on their own.
@@ -158,7 +158,7 @@ Your casino is a real place friends can walk into. Run it as usual; on their com
 python main.py --join 192.168.1.20 K7P-Q2M     # the address and code from your lobby
 ```
 
-They get the same casino you do: the carousel, the Bar, Stats, their own trophies and every game's full screen. They can play anything, whether you're playing or not. At shared tables (Hold'em, Blackjack, Mahjong, Roulette, Craps, Baccarat) everyone sits at the same table, each seeing it from their own seat. You can walk over to their table, or they can join yours. The carousel shows who's where. Slots and Video Poker are everyone's own machines.
+They get the same casino you do: the carousel, the Bar, Stats, their own trophies and every game's full screen. They can play anything, whether you're playing or not. At shared tables (Hold'em, Blackjack, Mahjong, Roulette, Craps, Baccarat, Coin Pusher) everyone sits at the same table, each seeing it from their own seat. You can walk over to their table, or they can join yours. The carousel shows who's where. Slots and Video Poker are everyone's own machines.
 
 They use their own profile (with an optional PIN), a dropped connection picks up where it left off, and `python main.py --serve` keeps the casino open without a window of your own. Turn on **Friends on network** in Settings for other computers; without it, `--join` works from another terminal on yours. See [docs/MULTIPLAYER.md §9](docs/MULTIPLAYER.md#9-friends-at-the-table-20-the-shared-casino).
 
@@ -312,6 +312,10 @@ pip install -r requirements.txt && python3 main.py
 | `Q` / `Esc` | Cash out | Back |
 | `Ctrl-C` | Cash out (and autosave) | |
 
+### Coin Pusher
+
+A shared coin pusher: everyone at the table drops coins onto the same shelf, so the pile one player builds can pay out for another. Aim the chute with `←`/`→` and drop with `Space` (`A` drops automatically). The bar sweeps back and forth, and whoever's coin started a push collects whatever goes over the front edge. Coins that fall off the sides are the house's. Gold coins and a rare jackpot token drop onto the shelf now and then. Each coin costs the table's bet. The middle chutes, timed to the bar pulling back, return the most: about 92.5% for any chute at any time, about 94.5% from the middle and about 96% timed well (measured over 2 million drops). On the Settings page the coins can be drawn as coins, dots or plain text.
+
 ## Games
 
 | Key | Game | Version | Tables | Source | Extra requirements |
@@ -324,6 +328,7 @@ pip install -r requirements.txt && python3 main.py
 | `poker` | Texas Hold'em | 1.3.0 | $1/$2 No-Limit · $5/$10 Pot-Limit · Heads-Up High Roller | bundled with the release | — |
 | `video_poker` | Video Poker | 1.1.0 | Jacks or Better 9/6 · Bonus Poker · Deuces Wild | bundled with the release | — |
 | `mahjong` | Mahjong | 1.6.0 | American · High Stakes · Cantonese · Cantonese High Stakes | bundled with the release | — |
+| `coin_pusher` | Coin Pusher | 1.0.0 | Arcade · Classic (no jackpot) · High Roller ($10 coins) | bundled with the release | — |
 
 ## Adding a game
 
@@ -389,6 +394,7 @@ The current release is **1.4.0**. See the [changelog](CHANGELOG.md) for what's i
 | ✅ | 1.4: trophies for each game, from the casino and from moments the games report |
 | ✅ | 1.4: friends at your table from their own computers on your home network (preview) |
 | ✅ | 2.0: a shared casino on your computer: everyone gets the full interface, tables run with or without you, and anyone can hop between them ([plan](docs/plans/2.0-shared-casino.md)) |
+| ✅ | 2.2: Coin Pusher, a shared machine everyone drops coins into |
 | ⬜ | More games: keno, three card poker, sic bo… |
 | ⬜ | Richer per-game results in Stats |
 

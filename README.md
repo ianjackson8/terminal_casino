@@ -330,7 +330,7 @@ A shared coin pusher: everyone at the table drops coins onto the same shelf, so 
 | `poker` | Texas Hold'em | 1.3.0 | $1/$2 No-Limit · $5/$10 Pot-Limit · Heads-Up High Roller | bundled with the release | — |
 | `video_poker` | Video Poker | 1.1.0 | Jacks or Better 9/6 · Bonus Poker · Deuces Wild | bundled with the release | — |
 | `mahjong` | Mahjong | 1.6.0 | American · High Stakes · Cantonese · Cantonese High Stakes | bundled with the release | — |
-| `coin_pusher` | Coin Pusher | 1.1.0 | Arcade · Classic (no jackpot) · High Roller ($10 coins) | bundled with the release | — |
+| `coin_pusher` | Coin Pusher | 1.1.1 | Arcade · Classic (no jackpot) · High Roller ($10 coins) | bundled with the release | — |
 
 ## Adding a game
 

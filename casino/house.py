@@ -20,6 +20,7 @@ from __future__ import annotations
 import errno
 import fcntl
 import json
+import math
 import os
 import re
 import pty
@@ -558,15 +559,24 @@ class House:
                 return {"ok": False, "why": f"{other.name} is already playing here", "takeover": stale}
         if other is not None:
             self.log(f"{me.sid}: taking over {other.name}'s dropped session {other.sid}")
-            self._signal(old, signal.SIGINT)                  # it saves and leaves, like Ctrl-C
-            deadline = time.monotonic() + 10
-            while time.monotonic() < deadline:
-                with self.lock:
-                    if self.presence.get(other.sid) is not other or other.name is None:
-                        break
-                time.sleep(0.1)
-            else:
-                self._end_seat(old)
+            def gone(wait: float, lobby_ok: bool = False) -> bool:
+                deadline = time.monotonic() + wait
+                while time.monotonic() < deadline:
+                    with self.lock:
+                        if self.presence.get(other.sid) is not other or other.name is None:
+                            return True
+                        if lobby_ok and other.where == "in the lobby":
+                            return False
+                    time.sleep(0.1)
+                return False
+            # Ctrl-C first: a game cashes out and hands back its balance (or, in the lobby, the session saves and
+            # leaves). Then a hang-up, which always saves a friend's visit before going (#7). Only then force it.
+            self._signal(old, signal.SIGINT)
+            if not gone(4, lobby_ok=True):
+                time.sleep(0.3)                                  # let the lobby book what the game returned
+                self._signal(old, signal.SIGHUP)
+                if not gone(6):
+                    self._end_seat(old)
             with self.lock:
                 if self.presence.get(other.sid) is other:
                     other.name = None
@@ -619,6 +629,8 @@ class House:
         it and takes it off once this says it's delivered; the recipient's session adds it."""
         try:
             amount = round(float(amount), 2)
+            if not math.isfinite(amount):
+                raise ValueError(amount)
         except (TypeError, ValueError):
             raise ValueError("that isn't an amount")
         if not me.name:

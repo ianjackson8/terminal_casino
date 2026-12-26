@@ -6,7 +6,7 @@ versioned on its own (see the table under each release); `docs/GAME_SPEC.md` has
 ## [2.2.0] — unreleased
 
 ### New game
-- **Coin Pusher** 1.1.0: a shared coin pusher. Everyone at the table drops coins onto one shelf; whoever's
+- **Coin Pusher** 1.1.1: a shared coin pusher. Everyone at the table drops coins onto one shelf; whoever's
   coin starts a push collects what goes over the front edge. Gold coins, a jackpot token, six trophies and
   AI players. Returns about 92–96% depending on aim and timing.
 
@@ -23,7 +23,15 @@ versioned on its own (see the table under each release); `docs/GAME_SPEC.md` has
 ### Fixed
 - A Claude player was marked as timed out for a betting window that opened and closed before it was told
   (a quick Craps come-out roll). Such a window is now reported as missed and doesn't count towards
-  being stood up (#2).
+  being stood up (#2). The same goes for a window a person closed before the clock ran out (#11).
+- A friend whose connection dropped and never came back lost that visit: their session was ended without
+  saving. A hung-up session now saves first (#5), and taking over a dropped profile keeps the visit,
+  including a personal machine's winnings, in about a second instead of 10 (#7).
+- After Ctrl-C at a table that's holding your seat for a bet still in play, your screen gave up after 30 s.
+  It now waits as long as the House does (#15).
+- Seat counts follow a table's own seat limit (Heads-Up shows 2), and show who's waiting (#13).
+- Typing "nan" as an amount (paying Vinnie, sending money, Settings) broke the balance (#4).
+- Claude players could borrow from Vinnie while they still had chips, and when the loan shark was off (#12).
 
 ## [2.1.0] — 2026-12-25
 

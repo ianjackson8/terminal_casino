@@ -8,6 +8,8 @@ Author: Ian Jackson
 
 from __future__ import annotations
 
+import math
+
 import copy
 import re
 import time
@@ -437,6 +439,8 @@ def _fmt(kind: str, value) -> Text:
 def _parse_money(raw: str, minimum) -> float:
     try:
         value = float(raw.replace("$", "").replace(",", ""))
+        if not math.isfinite(value):
+            raise ValueError(raw)
     except ValueError:
         raise ValueError("Enter an amount, e.g. 250.")
     if minimum is not None and value < minimum:
@@ -467,7 +471,12 @@ def _ask_number(ui, prompt: str, current, minimum=None, allow_blank=False, kind=
                 if minimum is not None and value < minimum:
                     raise ValueError(f"Must be at least {minimum}.")
                 return value
-            return _parse_money(raw, minimum) if kind == "money" else float(raw)
+            if kind == "money":
+                return _parse_money(raw, minimum)
+            value = float(raw)
+            if not math.isfinite(value):
+                raise ValueError(raw)
+            return value
         except ValueError as e:
             ui.error(str(e) if str(e).startswith("Must") or str(e).startswith("Enter") else "Enter a number.")
 

@@ -12,6 +12,8 @@ Author: Ian Jackson
 
 from __future__ import annotations
 
+import math
+
 import random
 
 from rich.align import Align
@@ -287,6 +289,8 @@ def pay(ui, player, mood: str = None) -> None:
                 return
             try:
                 amount = float(raw)
+                if not math.isfinite(amount):
+                    raise ValueError(raw)
             except ValueError:
                 ui.error("Enter an amount, e.g. 100.")
                 continue

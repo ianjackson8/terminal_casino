@@ -20,6 +20,7 @@ Author: Ian Jackson
 from __future__ import annotations
 
 import json
+import math
 import os
 import re
 import secrets
@@ -602,15 +603,27 @@ class TableServer:
         lend = loanshark.loan_amount(self.settings)
         rounds = loanshark.loan_rounds(self.settings)
         vig = loanshark.vig_for(p)
+        tables = list(self.tables()) if callable(self.tables) else []
+        cheapest = min((t.min_bet for t in tables), default=1.0)
+        broke = p.balance < max(cheapest, 0.01)                 # the same rule as people (main.can_rebuy, #12)
+        allowed = bool(self.settings.get("allow_rebuy", True))
+        may = allowed and broke and loanshark.can_borrow(p, self.settings)
         if action == "offer":
             return {"vinnie": "You need chips? I got chips. You pay me back, with a little extra, on time.",
                     "lends": lend, "you_pay_back": round(lend * (1 + vig), 2), "within_rounds": rounds,
                     "late": f"{loanshark.LATE_RATE:.0%} more every round late; at {loanshark.COLLECT_AFTER} "
                             "rounds late my boys take your chips",
-                    "you_owe": p.debt, "can_borrow": loanshark.can_borrow(p, self.settings)}
+                    "you_owe": p.debt, "can_borrow": may,
+                    **({} if may else {"why_not": "the host has turned the loan shark off" if not allowed
+                        else "Vinnie only lends when you can't afford any table" if not broke
+                        else "you already owe him plenty"})}
         if action == "take":
             if agent.status == "seated":
                 raise ValueError("Vinnie doesn't do business at the table; leave() first")
+            if not allowed:
+                raise ValueError("Vinnie isn't around: the host has turned the loan shark off")
+            if not broke:
+                raise ValueError("Vinnie: 'You got chips. Come see me when you're broke.'")
             if not loanshark.can_borrow(p, self.settings):
                 raise ValueError("Vinnie: 'You already owe me plenty. Come back when you can pay.'")
             p.borrow(lend, vig, rounds)
@@ -620,7 +633,13 @@ class TableServer:
         if action == "pay":
             if agent.status == "seated":
                 raise ValueError("Vinnie doesn't do business at the table; leave() first")
-            paid = p.repay(float(amount) if amount is not None else p.debt)
+            try:
+                want = float(amount) if amount is not None else p.debt
+            except (TypeError, ValueError):
+                raise ValueError("amount must be a number")
+            if not math.isfinite(want) or want <= 0:
+                raise ValueError("amount must be a positive number")
+            paid = p.repay(want)
             self._save(agent)
             return {"paid": paid, "you_owe": p.debt, "balance": p.balance}
         raise ValueError("action must be 'offer', 'take' or 'pay'")

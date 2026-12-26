@@ -5,6 +5,7 @@ Author: Ian Jackson
 """
 
 import json
+import math
 import os
 import shutil
 import sys
@@ -574,6 +575,8 @@ def send_money(ui, house: HouseLink, player: Player) -> None:
     raw = ui.ask(f"Send {esc(to)} how much? (up to {money(player.balance)})").replace("$", "").replace(",", "").strip()
     try:
         amount = round(float(raw), 2)
+        if not math.isfinite(amount):
+            raise ValueError(raw)
     except ValueError:
         if raw:
             ui.error("That isn't an amount.")
@@ -729,7 +732,7 @@ def main() -> None:
             start_chat(ui, house, player)
         lobby_loop(ui, all_plugins, settings, store, player, server, house, friend)
     except (KeyboardInterrupt, EOFError):
-        if player is not None and settings.get("autosave", True) and player.dirty:
+        if player is not None and (settings.get("autosave", True) or friend) and player.dirty:
             save_player(ui, store, player, quiet=True)
     finally:
         if server is not None:

@@ -27,8 +27,8 @@
         },
         "mahjong": {
             "source": "~/Documents/Misc/casino-games/mahjong",
-            "tag": "v1.6.1",
-            "version": "1.6.1",
+            "tag": "v1.6.2",
+            "version": "1.6.2",
             "name": "Mahjong"
         },
         "poker": {
@@ -51,8 +51,8 @@
         },
         "video_poker": {
             "source": "~/Documents/Misc/casino-games/video-poker",
-            "tag": "v1.1.0",
-            "version": "1.1.0",
+            "tag": "v1.1.1",
+            "version": "1.1.1",
             "name": "Video Poker"
         }
     },

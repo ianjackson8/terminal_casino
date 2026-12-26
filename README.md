@@ -328,8 +328,8 @@ A shared coin pusher: everyone at the table drops coins onto the same shelf, so 
 | `craps` | Craps | 1.4.1 | Standard · High Roller · 10x Odds | bundled with the release | — |
 | `slots` | Slots | 1.2.1 | Main Floor · High Limit · Single Line (Diamond Sevens) · Gem Mine · Brass Bell · Night Sky | bundled with the release | — |
 | `poker` | Texas Hold'em | 1.3.2 | $1/$2 No-Limit · $5/$10 Pot-Limit · Heads-Up High Roller | bundled with the release | — |
-| `video_poker` | Video Poker | 1.1.0 | Jacks or Better 9/6 · Bonus Poker · Deuces Wild | bundled with the release | — |
-| `mahjong` | Mahjong | 1.6.1 | American · High Stakes · Cantonese · Cantonese High Stakes | bundled with the release | — |
+| `video_poker` | Video Poker | 1.1.1 | Jacks or Better 9/6 · Bonus Poker · Deuces Wild | bundled with the release | — |
+| `mahjong` | Mahjong | 1.6.2 | American · High Stakes · Cantonese · Cantonese High Stakes | bundled with the release | — |
 | `coin_pusher` | Coin Pusher | 1.1.1 | Arcade · Classic (no jackpot) · High Roller ($10 coins) | bundled with the release | — |
 
 ## Adding a game

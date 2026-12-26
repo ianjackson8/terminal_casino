@@ -10,6 +10,21 @@ versioned on its own (see the table under each release); `docs/GAME_SPEC.md` has
   coin starts a push collects what goes over the front edge. Gold coins, a jackpot token, six trophies and
   AI players. Returns about 92–96% depending on aim and timing.
 
+### Casino
+- **Chat:** one public chat room for the whole casino. `` ` `` opens it on the right, in the lobby and at every
+  table. Messages pop up while it's hidden. Claude players' table talk is in the room, and they hear the
+  room. At a table the panel is drawn over the game, and the casino restores what was under it when the
+  panel closes (casino/vt.py).
+- **Send money** (`$` in the lobby) to anyone else in the casino. If they're at a table, it's added when
+  they're back in the lobby. Gifts count like money brought in, not winnings, and Stats shows the totals.
+- **Seat counts:** every table in the lobby shows its seats, for example `3/6 ●●●○○○`, kept live by the House.
+  Personal machines show how many are playing.
+
+### Fixed
+- A Claude player was marked as timed out for a betting window that opened and closed before it was told
+  (a quick Craps come-out roll). Such a window is now reported as missed and doesn't count towards
+  being stood up (#2).
+
 ## [2.1.0] — 2026-12-25
 
 ### Appearance

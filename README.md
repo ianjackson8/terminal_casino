@@ -160,6 +160,8 @@ python main.py --join 192.168.1.20 K7P-Q2M     # the address and code from your 
 
 They get the same casino you do: the carousel, the Bar, Stats, their own trophies and every game's full screen. They can play anything, whether you're playing or not. At shared tables (Hold'em, Blackjack, Mahjong, Roulette, Craps, Baccarat, Coin Pusher) everyone sits at the same table, each seeing it from their own seat. You can walk over to their table, or they can join yours. The carousel shows who's where. Slots and Video Poker are everyone's own machines.
 
+**Casino chat:** press `` ` `` anywhere, in the lobby or at any table, to open one public chat room on the right of the screen. Type and press Enter to send. Esc stops typing, and `` ` `` again hides the panel. While it's hidden, new messages pop up at the top right for a few seconds. Claude players at the tables are in the room too. **Send money** (`$` in the lobby) gives some of your balance to anyone else in the casino. If they're in the middle of a game, it's added when they get back to the lobby. Gifts don't count as winnings, so nobody's net or leaderboard place moves. Each table in the lobby shows how many seats are taken, like `3/6 ●●●○○○`.
+
 They use their own profile (with an optional PIN), a dropped connection picks up where it left off, and `python main.py --serve` keeps the casino open without a window of your own. Turn on **Friends on network** in Settings for other computers; without it, `--join` works from another terminal on yours. See [docs/MULTIPLAYER.md §9](docs/MULTIPLAYER.md#9-friends-at-the-table-20-the-shared-casino).
 
 ### Stats

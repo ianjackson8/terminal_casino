@@ -339,7 +339,8 @@ def can_rebuy(player: Player, tables: list, settings: dict) -> bool:
     return player.balance < max(cheapest, 0.01)
 
 
-def lobby_options(lobby, rebuy: bool, autosave: bool, in_debt: bool = False, chat: bool = False) -> list:
+def lobby_options(lobby, rebuy: bool, autosave: bool, in_debt: bool = False, chat: bool = False,
+                  give: bool = False) -> list:
     options = []
     if len(lobby.games) > 1:
         options += [(("left", "h"), "left", ""), (("right", "l"), "right", "Game")]
@@ -354,6 +355,8 @@ def lobby_options(lobby, rebuy: bool, autosave: bool, in_debt: bool = False, cha
     if in_debt:
         options.append(("p", "pay", "Pay Vinnie"))
     options += [("b", "bar", "Bar"), ("s", "stats", "Stats"), ("g", "settings", "Settings"), ("?", "help", None)]
+    if give:
+        options.append(("$", "give", "Send money"))
     if chat:
         options.append(("`", "chat", "Chat"))        # the UI's key reader handles it (casino/chat.py)
     if not autosave:
@@ -381,6 +384,16 @@ def lobby_loop(ui, all_plugins: list, settings: dict, store: ProfileStore, playe
         lobby.occupants = lambda table_id: [p["name"] for p in house.others() if p.get("table_id") == table_id]
         lobby.seats = lambda table_id: house.tables.get(table_id)
         lobby.playing = lambda table_id: sum(1 for p in house.people if p.get("table_id") == table_id)
+    gifts: list = []                     # (from, amount), added at the next lobby moment (not mid-game)
+    if house is not None:
+        def got_gift(sender: str, amount: float) -> None:
+            gifts.append((sender, amount))
+            room = getattr(ui, "chat", None)
+            if room is not None:                      # a pop-up even mid-game; the money lands in the lobby
+                room.notify({"who": sender, "text": f"sent you {money(amount)} (it's yours in the lobby)",
+                             "title": "💸 money", "time": time.time()})
+            ui.refresh()
+        house.on_gift = got_gift
     all_games = [p.name for p in all_plugins]
     achieve = lambda **event: achievements.check(ui, player, all_games=all_games, **event)   # noqa: E731
 
@@ -405,9 +418,15 @@ def lobby_loop(ui, all_plugins: list, settings: dict, store: ProfileStore, playe
         if house is not None and not friend and house.pending:
             approve_joins(ui, house)
             continue
+        while gifts:                                   # money friends sent while we were at a table
+            sender, amount = gifts.pop(0)
+            player.gift(amount)
+            ui.log(f"[bold green]💸 {esc(sender)} sent you {money(amount)}.[/]")
         action = ui.choose("[bold red]Out of chips[/]" if rebuy else "[bold]Lobby[/]",
-                           lobby_options(lobby, rebuy, autosave, in_debt, chat=getattr(ui, "chat", None) is not None),
-                           wake=(lambda: bool(house.pending)) if house is not None and not friend else None)
+                           lobby_options(lobby, rebuy, autosave, in_debt, chat=getattr(ui, "chat", None) is not None,
+                                         give=house is not None),
+                           wake=(lambda: bool(house.pending and not friend) or bool(gifts))
+                           if house is not None else None)
         if action == WAKE:
             continue
 
@@ -417,6 +436,8 @@ def lobby_loop(ui, all_plugins: list, settings: dict, store: ProfileStore, playe
                 ui.slide_lobby(step)
         elif action in ("up", "down"):
             lobby.move_table(-1 if action == "up" else 1)
+        elif action == "give":
+            send_money(ui, house, player)
         elif action == "stats":
             stats_page(ui, player, others=store.all(), plugins=ordered_plugins(all_plugins, settings))
         elif action == "help":
@@ -514,6 +535,42 @@ def show_players(ui, house: HouseLink = None, friend: bool = False) -> None:
     ui.guest_line = (lambda: house.join) if house is not None and not friend else None
     if house is not None:
         house.on_change = ui.refresh
+
+
+def send_money(ui, house: HouseLink, player: Player) -> None:
+    '''2.2: give some of your balance to someone else in the casino.'''
+    names = sorted({p["name"] for p in house.others() if p.get("name")}, key=str.lower)[:9]
+    if not names:
+        ui.error("There's nobody else in the casino to send money to.")
+        return
+    if player.balance <= 0:
+        ui.error("You've got nothing to send.")
+        return
+    options = [(str(i + 1), name, name) for i, name in enumerate(names)] + [(("esc",), "", "Cancel")]
+    to = ui.choose("[bold]Send money to[/]", options)
+    if not to:
+        return
+    raw = ui.ask(f"Send {esc(to)} how much? (up to {money(player.balance)})").replace("$", "").replace(",", "").strip()
+    try:
+        amount = round(float(raw), 2)
+    except ValueError:
+        if raw:
+            ui.error("That isn't an amount.")
+        return
+    if amount <= 0:
+        return
+    if amount > player.balance:
+        ui.error(f"You only have {money(player.balance)}.")
+        return
+    if ui.choose(f"Send [bold]{money(amount)}[/] to [bold]{esc(to)}[/]?",
+                 [("y", True, "Send it"), (("n", "esc"), False, "Cancel")]) is not True:
+        return
+    why = house.give(to, amount)
+    if why:
+        ui.error(f"Couldn't send it: {why}")
+        return
+    player.gift(-amount)
+    ui.log(f"[bold]💸 You sent {esc(to)} {money(amount)}.[/]")
 
 
 def start_chat(ui, house: HouseLink, player: Player) -> None:

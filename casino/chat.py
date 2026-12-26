@@ -58,6 +58,12 @@ class Chat:
             self.toast, self.toast_at = msg, time.monotonic()
         self.on_change()
 
+    def notify(self, msg: dict) -> None:
+        '''A pop-up that isn't a chat message (money arriving, say): shown, not counted as unread.'''
+        if not self.visible:
+            self.toast, self.toast_at = msg, time.monotonic()
+        self.on_change()
+
     def toast_live(self) -> Optional[dict]:
         if self.toast is not None and not self.visible and time.monotonic() - self.toast_at < TOAST_S:
             return self.toast
@@ -178,9 +184,10 @@ class Chat:
     def toast_panel(self, width: int) -> Panel:
         msg = self.toast or {}
         more = f"  +{self.unread - 1} more" if self.unread > 1 else ""
+        title = msg.get("title") or "💬 chat"
         t = Text.assemble((msg.get("who") or "?", "bold cyan"), (": ", "grey50"), (msg.get("text") or "", "white"))
         t.no_wrap, t.overflow = True, "ellipsis"
-        return Panel(t, title="[bold gold1]💬 chat[/]", title_align="left",
+        return Panel(t, title=f"[bold gold1]{title}[/]", title_align="left",
                      subtitle=f"[grey50]{KEY} opens{more}[/]", subtitle_align="right", box=box.ROUNDED,
                      border_style="gold1", style="on grey11", width=width, height=3, padding=(0, 1))
 

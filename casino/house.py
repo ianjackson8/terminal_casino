@@ -405,6 +405,8 @@ class House:
             return {"people": self._who()}
         if op == "info":
             return self._info(me)
+        if op == "give":
+            return self._give(me, str(args.get("to") or ""), args.get("amount"))
         if op == "chat":
             if not me.name:
                 raise ValueError("sign in first")
@@ -611,6 +613,26 @@ class House:
         return {"agents": [[a.label, a.profile.balance, where(a)] for a in ai.players()],
                 "pending": [{"id": a.id, "label": a.label, "new": a.new, "balance": a.profile.balance,
                              "table": ai.table_name(a.table_id)} for a in ai.pending()]}
+
+    def _give(self, me: Presence, to: str, amount) -> dict:
+        """Send money to someone else in the casino. The sender's session has already checked it can afford
+        it and takes it off once this says it's delivered; the recipient's session adds it."""
+        try:
+            amount = round(float(amount), 2)
+        except (TypeError, ValueError):
+            raise ValueError("that isn't an amount")
+        if not me.name:
+            raise ValueError("sign in first")
+        if amount <= 0:
+            raise ValueError("send more than $0")
+        with self.lock:
+            them = [p for p in self.presence.values() if p.name and p.name.lower() == to.lower()]
+        if not them or to.lower() == me.name.lower():
+            raise ValueError(f"{to} isn't in the casino")
+        for p in them:
+            p.send({"event": "gift", "from": me.name, "amount": amount})
+        self.log(f"{me.name} sent {them[0].name} ${amount:,.2f}")
+        return {"to": them[0].name}
 
     def post_chat(self, who: str, text: str, ai: bool = False, friend: bool = False) -> None:
         """Say something in the public chat room: everyone in the casino hears it, wherever they are."""

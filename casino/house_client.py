@@ -53,6 +53,7 @@ class HouseLink:
         self.tables: Dict[str, list] = {}        # running shared tables: {table id: [seats taken, max]}
         self.chat: List[dict] = []               # 2.2: the public chat room, newest last
         self.on_chat: Callable[[dict], None] = lambda msg: None
+        self.on_gift: Callable[[str, float], None] = lambda sender, amount: None
         self.on_settle: Callable[[float, str], None] = lambda net, note: None
         self.join: Optional[str] = None
         self.code: Optional[str] = None
@@ -114,6 +115,14 @@ class HouseLink:
         """Post to the public chat room. None if it went, else why not."""
         try:
             self._call("chat", args={"text": text})
+        except HouseError as err:
+            return str(err)
+        return None
+
+    def give(self, to: str, amount: float) -> Optional[str]:
+        """Send money to someone in the casino. None once it's delivered, else why not."""
+        try:
+            self._call("give", args={"to": to, "amount": amount})
         except HouseError as err:
             return str(err)
         return None
@@ -192,6 +201,8 @@ class HouseLink:
                         self.chat.append(entry)
                         del self.chat[:-100]
                         self.on_chat(entry)
+                    elif msg["event"] == "gift":
+                        self.on_gift(str(msg.get("from") or "someone"), float(msg.get("amount") or 0))
                     elif msg["event"] == "settle":
                         self.on_settle(float(msg.get("net") or 0), str(msg.get("note") or ""))
                     elif msg["event"] == "closing":

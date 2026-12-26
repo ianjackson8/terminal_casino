@@ -53,6 +53,19 @@ class Player:
         self.dirty = False
         self.saved_at = time.time()
 
+    def gift(self, amount: float) -> None:
+        '''Money from another player (positive) or to one (negative). It isn't winnings: it counts like money
+        brought in or taken home, so neither player's net (or place on the leaderboard) moves.'''
+        amount = round(float(amount), 2)
+        self.balance = max(0.0, self.balance + amount)
+        self.profile.bought_in = round(self.profile.bought_in + amount, 2)
+        self.starting_balance = round(self.starting_balance + amount, 2)
+        if amount > 0:
+            self.profile.gifts_received = round(self.profile.gifts_received + amount, 2)
+        else:
+            self.profile.gifts_sent = round(self.profile.gifts_sent - amount, 2)
+        self.dirty = True
+
     @property
     def net(self) -> float:
         '''This session's result: borrowed chips don't count, interest and fees do.'''

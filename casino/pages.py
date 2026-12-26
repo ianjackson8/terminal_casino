@@ -143,7 +143,9 @@ def _overview(player, width: int, height: int):
         ("Time played", duration(p.seconds_played)),
         ("Visits", f"{p.sessions}"),
         ("Since", datetime.fromtimestamp(p.created).strftime("%b %d, %Y")),
-    ])
+    ] + ([("Gifts", Text.assemble((f"sent {money(p.gifts_sent)}", "grey70"), ("  ", ""),
+                                  (f"got {money(p.gifts_received)}", "grey70")))]
+         if p.gifts_sent or p.gifts_received else []))
     session = _kv([
         ("Started with", money(player.starting_balance)),
         ("Now", Text(money(player.balance), "bold")),

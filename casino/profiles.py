@@ -69,6 +69,8 @@ class Profile:
     remote: bool = False                # made by a friend joining over the network (2.0): theirs to open
     game_options: Dict[str, dict] = field(default_factory=dict)    # this player's own game options (2.0)
     appearance: str = "auto"            # a friend's screen: auto | dark | light (2.1; the host's is a setting)
+    gifts_sent: float = 0.0             # money sent to other players (2.2)
+    gifts_received: float = 0.0         # money other players sent this one (2.2)
     games: Dict[str, GameStats] = field(default_factory=dict)
     history: List[dict] = field(default_factory=list)   # {"t", "game", "delta", "balance"}
 

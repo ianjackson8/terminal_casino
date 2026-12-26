@@ -27,8 +27,8 @@ versioned on its own (see the table under each release); `docs/GAME_SPEC.md` has
   payout and the Banker draw table can be reached (#16). Craps no longer rushes a shooter who's still betting;
   the idle roll is shown on screen (#14).
 - **Mahjong** 1.6.1: leaving mid-hand can leave now, and a bot plays your tiles (#18); Charleston vote,
-  cut-off prompts and double timers fixed (#19). **Hold'em** 1.3.1: a waiting player takes a freed seat
-  cleanly (#20).
+  cut-off prompts and double timers fixed (#19). **Hold'em** 1.3.2: a waiting player takes a freed seat
+  cleanly (#20), and its rules scroll at 80x24 (#25).
 
 ### Fixed
 - A Claude player was marked as timed out for a betting window that opened and closed before it was told

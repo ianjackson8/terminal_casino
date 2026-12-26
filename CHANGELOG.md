@@ -23,6 +23,9 @@ versioned on its own (see the table under each release); `docs/GAME_SPEC.md` has
 ### Game updates
 - **Slots** 1.2.1: the Pays screen pages at 80x24 (#9); changing lines keeps your stake instead of quietly
   doubling the spin (#21).
+- **Craps** 1.4.1, **Roulette** 1.5.1, **Baccarat** 1.4.2: the Rules screens scroll at 80x24, so every
+  payout and the Banker draw table can be reached (#16). Craps no longer rushes a shooter who's still betting;
+  the idle roll is shown on screen (#14).
 
 ### Fixed
 - A Claude player was marked as timed out for a betting window that opened and closed before it was told

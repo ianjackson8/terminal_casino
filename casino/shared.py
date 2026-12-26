@@ -140,6 +140,7 @@ class SharedHouse:
         self._closing = False
         self._on_settle = on_settle or (lambda seat, net, note: None)
         self._on_late = lambda seat, net, note: None   # set by the House: book a settle nobody can receive
+        self.on_seats = lambda: None                     # set by the House: someone sat down or stood up
         self.ledger: List[dict] = []         # every settle, for checks and table_sim
 
     # ---- for the game ----
@@ -208,6 +209,7 @@ class SharedHouse:
             if seat.console is not None:
                 seat.console.file.flush()
             seat._send("j", json.dumps({"release": reason or "left the table", "balance": seat.balance}).encode())
+        self.on_seats()
 
     def say(self, text: str, seat: Seat = None) -> None:
         with self._lock:

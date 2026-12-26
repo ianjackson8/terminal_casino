@@ -239,6 +239,7 @@ class House:
         st.house.remote.backend = self.ai                # before the game can see (or dismiss) them
         seat = st.house.add_ai(agent.rp)
         self.log(f"{table.label}: {agent.label} sat down")
+        threading.Thread(target=self._broadcast_who, daemon=True).start()   # the seat count changed
         return st.house.remote, (lambda: st.house.ask_leave(seat))
 
     def stop_guests(self) -> None:
@@ -489,6 +490,7 @@ class House:
                 st = SharedTable(table.plugin, table, self.log, self._table_ended,
                                  turn_seconds=float(self.settings().get("turn_seconds") or 60))
                 st.house._on_late = self._late_settle
+                st.house.on_seats = lambda: threading.Thread(target=self._broadcast_who, daemon=True).start()
                 self.shared[table.id] = st
                 st.start()
                 self.log(f"{table.label}: table opened")
@@ -522,6 +524,7 @@ class House:
         with self.lock:
             if self.shared.get(st.table.id) is st:
                 del self.shared[st.table.id]
+        self._broadcast_who()
         self.log(f"{st.table.label}: table closed" + (f" ({st.error})" if st.error else ""))
 
     def _claim(self, me: Presence, name: str, takeover: bool = False) -> dict:
@@ -564,13 +567,20 @@ class House:
                      "friend": p.role == "guest", "online": p.role != "guest" or self._online(p.sid)}
                     for p in self.presence.values() if p.name]
 
+    def _tables_info(self) -> Dict[str, list]:
+        """Each running shared table's seats: {table id: [taken, max]} (people and Claude players)."""
+        with self.lock:
+            running = list(self.shared.values())
+        return {st.table.id: [len(st.house.seats), st.max_seats] for st in running
+                if st.thread.is_alive() and not st.house.closing}
+
     def _online(self, sid: str) -> bool:
         seat = self.seats.get(sid)
         return seat is None or seat.sock is not None
 
     def _info(self, me: Optional[Presence]) -> dict:
         return {"session": me.sid if me else None, "join": self.join_line(), "code": show_code(self.code),
-                "people": self._who(), "pid": os.getpid(), **self._agents()}
+                "people": self._who(), "pid": os.getpid(), "tables": self._tables_info(), **self._agents()}
 
     def _agents(self) -> dict:
         '''Claude players, for the Players panel, and the joins waiting for the host's OK.'''
@@ -587,7 +597,7 @@ class House:
                              "table": ai.table_name(a.table_id)} for a in ai.pending()]}
 
     def _broadcast_who(self) -> None:
-        msg = {"event": "who", "people": self._who(), **self._agents()}
+        msg = {"event": "who", "people": self._who(), "tables": self._tables_info(), **self._agents()}
         with self.lock:
             presences = list(self.presence.values())
         for p in presences:

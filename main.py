@@ -368,6 +368,8 @@ def lobby_loop(ui, all_plugins: list, settings: dict, store: ProfileStore, playe
     lobby = ui.lobby = Lobby(open_tables(load_tables(all_plugins, settings, player=player), settings))
     if house is not None:
         lobby.occupants = lambda table_id: [p["name"] for p in house.others() if p.get("table_id") == table_id]
+        lobby.seats = lambda table_id: house.tables.get(table_id)
+        lobby.playing = lambda table_id: sum(1 for p in house.people if p.get("table_id") == table_id)
     all_games = [p.name for p in all_plugins]
     achieve = lambda **event: achievements.check(ui, player, all_games=all_games, **event)   # noqa: E731
 

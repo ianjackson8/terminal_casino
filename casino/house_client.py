@@ -16,7 +16,7 @@ import sys
 import threading
 import time
 from pathlib import Path
-from typing import Callable, List, Optional
+from typing import Callable, Dict, List, Optional
 
 from casino.house import running_house
 
@@ -50,6 +50,7 @@ class HouseLink:
         self.people: List[dict] = []
         self.agents: List[list] = []             # Claude players: [label, balance, where]
         self.pending: List[dict] = []            # joins waiting for the host's OK
+        self.tables: Dict[str, list] = {}        # running shared tables: {table id: [seats taken, max]}
         self.on_settle: Callable[[float, str], None] = lambda net, note: None
         self.join: Optional[str] = None
         self.code: Optional[str] = None
@@ -156,6 +157,8 @@ class HouseLink:
             self.agents = result["agents"]
         if "pending" in result:
             self.pending = result["pending"]
+        if "tables" in result:
+            self.tables = result["tables"]
         if "join" in result:
             self.join = result["join"]
         if "code" in result:

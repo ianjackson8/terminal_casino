@@ -27,6 +27,24 @@ SLIDE_FPS = 40
 
 #== Lobby state ==#
 
+def seat_count(lobby: "Lobby", t, wide: bool = False) -> Text:
+    """How full a table is: "3/6 ●●●○○○" at a shared table (dots when wide), "2 playing" at a personal
+    machine with anyone on it."""
+    shared = getattr(t.plugin, "shared", None)
+    if shared:
+        cap = int(shared.get("max_seats") or 1)
+        taken = min(cap, int((lobby.seats(t.id) or [0])[0]))
+        style = "bold red" if taken >= cap else ("bold cyan" if taken else "grey50")
+        out = Text(f"{taken}/{cap}", style)
+        if wide and cap <= 8:
+            out.append(" " + "●" * taken, style).append("○" * (cap - taken), "grey42")
+        elif taken >= cap:
+            out.append(" full", style)
+        return out
+    n = lobby.playing(t.id)
+    return Text(f"{n} playing", "bold cyan") if n else Text("")
+
+
 class Lobby:
     '''Which game is in the middle of the carousel, and which of its tables is picked.'''
 
@@ -35,6 +53,8 @@ class Lobby:
         self.offset = 0.0               # slide animation: +1 = the centre card starts one slot to the right
         self._picked: Dict[str, int] = {}
         self.occupants = lambda table_id: []     # 2.0: who else is playing at a table (names), from the House
+        self.seats = lambda table_id: None       # 2.2: a running shared table's [seats taken, max], from the House
+        self.playing = lambda table_id: 0        # 2.2: how many people are at a table (personal machines too)
         self.set_tables(tables)
 
     def set_tables(self, tables: list) -> None:
@@ -425,7 +445,8 @@ def render_lobby(lobby: Lobby, balance: float, money, bet_range, rules_summary, 
     grid.add_column(width=3, no_wrap=True)
     grid.add_column(no_wrap=True)
     grid.add_column(no_wrap=True)
-    grid.add_column(no_wrap=True, max_width=max(10, width - 60), overflow="ellipsis")
+    grid.add_column(no_wrap=True)
+    grid.add_column(no_wrap=True, max_width=max(10, width - 72), overflow="ellipsis")
     for i, t in enumerate(tables):
         selected = i == lobby.table_index
         can_play = balance >= t.min_bet
@@ -441,6 +462,6 @@ def render_lobby(lobby: Lobby, balance: float, money, bet_range, rules_summary, 
         if here:
             notes = Text.assemble(("● " + ", ".join(here[:3]) + (f" +{len(here) - 3}" if len(here) > 3 else ""), "bold cyan"),
                                   ("  " if notes.plain else "", ""), notes)
-        grid.add_row(pointer, num, name, stakes, notes, style=style)
+        grid.add_row(pointer, num, name, stakes, seat_count(lobby, t, wide=width >= 90), notes, style=style)
     parts.append(Align.center(grid))
     return Group(*parts)

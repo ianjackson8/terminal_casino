@@ -314,7 +314,7 @@ pip install -r requirements.txt && python3 main.py
 
 ### Coin Pusher
 
-A shared coin pusher: everyone at the table drops coins onto the same shelf, so the pile one player builds can pay out for another. Aim the chute with `←`/`→` and drop with `Space` (`A` drops automatically). The bar sweeps back and forth, and whoever's coin started a push collects whatever goes over the front edge. Coins that fall off the sides are the house's. Gold coins and a rare jackpot token drop onto the shelf now and then. Each coin costs the table's bet. The middle chutes, timed to the bar pulling back, return the most: about 92.5% for any chute at any time, about 94.5% from the middle and about 96% timed well (measured over 2 million drops). On the Settings page the coins can be drawn as coins, dots or plain text.
+A shared coin pusher: everyone at the table drops coins onto the same shelf, so the pile one player builds can pay out for another. Aim the chute with `←`/`→` and drop with `Space` (`A` drops automatically). The bar sweeps back and forth, and whoever's coin started a push collects whatever goes over the front edge. Coins that fall off the sides are the house's. Gold coins and a rare jackpot token drop onto the shelf now and then. Each coin costs the table's bet. The middle chutes, timed to the bar pulling back, return the most: about 92% for any chute at any time, about 94.5% from the middle and about 96% timed well (measured over 2 million drops). On the Settings page the coins can be drawn as coins, dots or plain text.
 
 ## Games
 
@@ -328,7 +328,7 @@ A shared coin pusher: everyone at the table drops coins onto the same shelf, so 
 | `poker` | Texas Hold'em | 1.3.0 | $1/$2 No-Limit · $5/$10 Pot-Limit · Heads-Up High Roller | bundled with the release | — |
 | `video_poker` | Video Poker | 1.1.0 | Jacks or Better 9/6 · Bonus Poker · Deuces Wild | bundled with the release | — |
 | `mahjong` | Mahjong | 1.6.0 | American · High Stakes · Cantonese · Cantonese High Stakes | bundled with the release | — |
-| `coin_pusher` | Coin Pusher | 1.0.0 | Arcade · Classic (no jackpot) · High Roller ($10 coins) | bundled with the release | — |
+| `coin_pusher` | Coin Pusher | 1.1.0 | Arcade · Classic (no jackpot) · High Roller ($10 coins) | bundled with the release | — |
 
 ## Adding a game
 

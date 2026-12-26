@@ -6,9 +6,9 @@ versioned on its own (see the table under each release); `docs/GAME_SPEC.md` has
 ## [2.2.0] — unreleased
 
 ### New game
-- **Coin Pusher** 1.0.0: a shared coin pusher. Everyone at the table drops coins onto one shelf; whoever's
+- **Coin Pusher** 1.1.0: a shared coin pusher. Everyone at the table drops coins onto one shelf; whoever's
   coin starts a push collects what goes over the front edge. Gold coins, a jackpot token, six trophies and
-  AI players. Returns about 92.5–96% depending on aim and timing.
+  AI players. Returns about 92–96% depending on aim and timing.
 
 ## [2.1.0] — 2026-12-25
 

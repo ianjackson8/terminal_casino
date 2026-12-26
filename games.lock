@@ -45,8 +45,8 @@
         },
         "slots": {
             "name": "Slots",
-            "version": "1.2.0",
-            "tag": "v1.2.0",
+            "version": "1.2.1",
+            "tag": "v1.2.1",
             "source": "~/Documents/Misc/casino-games/slots"
         },
         "video_poker": {

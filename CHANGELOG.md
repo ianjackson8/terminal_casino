@@ -20,6 +20,10 @@ versioned on its own (see the table under each release); `docs/GAME_SPEC.md` has
 - **Seat counts:** every table in the lobby shows its seats, for example `3/6 ●●●○○○`, kept live by the House.
   Personal machines show how many are playing.
 
+### Game updates
+- **Slots** 1.2.1: the Pays screen pages at 80x24 (#9); changing lines keeps your stake instead of quietly
+  doubling the spin (#21).
+
 ### Fixed
 - A Claude player was marked as timed out for a betting window that opened and closed before it was told
   (a quick Craps come-out roll). Such a window is now reported as missed and doesn't count towards

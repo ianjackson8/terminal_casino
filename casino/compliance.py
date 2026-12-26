@@ -95,8 +95,8 @@ def top_level_modules(path: Path) -> Set[str]:
     '''Module names a game would put on sys.path: its top-level .py files and packages.'''
     mods = set()
     for entry in path.iterdir():
-        if entry.name.startswith("."):
-            continue
+        if entry.name.startswith(".") or not entry.name.split(".")[0].isidentifier():
+            continue                     # "plugin 2.py" (a Finder or iCloud copy) can't be imported: not a module
         if entry.is_file() and entry.suffix == ".py":
             stem = entry.stem
             if stem == "plugin" or stem.startswith("test_") or stem in ("conftest", "setup"):

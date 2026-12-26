@@ -48,6 +48,8 @@ versioned on its own (see the table under each release); `docs/GAME_SPEC.md` has
   left (#23).
 - Small things: a soda counts for the "order a drink" trophy, the help page says "You have" on later visits,
   and a friend's Settings no longer shows the host's profiles or a Delete key (#22, #24).
+- A game folder with a Finder or iCloud copy in it ("plugin 2.py") was refused for a module clash; files
+  that can't be imported are no longer counted.
 
 ## [2.1.0] — 2026-12-25
 

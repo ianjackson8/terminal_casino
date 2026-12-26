@@ -113,6 +113,7 @@ class BettingWindow:
         self.deadline = time.monotonic() + seconds
         self._bets: Dict[str, list] = {p.id: [] for p in table.players}
         self._ready: set = set()
+        self._seen: set = set()          # players their backend has shown this window to
         self.closed = False
 
     @property
@@ -128,6 +129,12 @@ class BettingWindow:
         with self._table._lock:
             return player_id in self._ready
 
+    def seen(self, player_id: str) -> None:
+        '''The backend has shown this window to the player. A backend with `tracks_seen` marks it, and a
+        player it never reached isn't timed out when the window closes (the table moved on first).'''
+        with self._table._lock:
+            self._seen.add(player_id)
+
     def all_ready(self) -> bool:
         with self._table._lock:
             return all(p.id in self._ready for p in self._table.players)
@@ -137,7 +144,11 @@ class BettingWindow:
             self.closed = True
             for p in self._table.players:
                 if p.id not in self._ready and not self._bets.get(p.id):
-                    if not self._table.leaving(p.id):        # sitting out on the way out isn't a timeout
+                    if self._table.leaving(p.id):            # sitting out on the way out isn't a timeout
+                        pass
+                    elif getattr(self._table.backend, "tracks_seen", False) and p.id not in self._seen:
+                        self._table._notify("on_missed", p)  # closed before they were ever told: not their fault
+                    else:
                         self._table._timed_out(p)
                 else:
                     p.timeouts = 0

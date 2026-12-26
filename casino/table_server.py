@@ -267,6 +267,16 @@ class TableServer:
                     a.events.append(text)
             self.cond.notify_all()
 
+    tracks_seen = True               # betting windows: _turn marks the ones each agent was shown
+
+    def on_missed(self, player) -> None:
+        with self.cond:
+            a = self._agent(player)
+            if a is not None:
+                a.events.append("Betting opened and closed before you checked in (the table moved on quickly). "
+                                "Bets you already had on the table stayed up. This doesn't count as a timeout.")
+            self.cond.notify_all()
+
     def on_timeout(self, player) -> None:
         with self.cond:
             a = self._agent(player)
@@ -503,6 +513,7 @@ class TableServer:
         if window is not None and agent.kind == "person" and id(window) in agent.shown:
             window = None
         if window is not None and agent.id in window.bets and not window.ready(agent.id):
+            window.seen(agent.id)
             if agent.kind == "person":
                 agent.shown.add(id(window))
             return {"status": "betting_open", "view": self._view(agent, window.view),

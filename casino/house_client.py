@@ -51,6 +51,8 @@ class HouseLink:
         self.agents: List[list] = []             # Claude players: [label, balance, where]
         self.pending: List[dict] = []            # joins waiting for the host's OK
         self.tables: Dict[str, list] = {}        # running shared tables: {table id: [seats taken, max]}
+        self.chat: List[dict] = []               # 2.2: the public chat room, newest last
+        self.on_chat: Callable[[dict], None] = lambda msg: None
         self.on_settle: Callable[[float, str], None] = lambda net, note: None
         self.join: Optional[str] = None
         self.code: Optional[str] = None
@@ -108,6 +110,14 @@ class HouseLink:
         sock.settimeout(None)
         return SeatLink(sock, rest)
 
+    def say(self, text: str) -> Optional[str]:
+        """Post to the public chat room. None if it went, else why not."""
+        try:
+            self._call("chat", args={"text": text})
+        except HouseError as err:
+            return str(err)
+        return None
+
     def approve(self, player_id: str, yes: bool) -> None:
         self._try("approve", args={"id": player_id, "yes": yes})
 
@@ -159,6 +169,8 @@ class HouseLink:
             self.pending = result["pending"]
         if "tables" in result:
             self.tables = result["tables"]
+        if "chat" in result:
+            self.chat = list(result["chat"])
         if "join" in result:
             self.join = result["join"]
         if "code" in result:
@@ -175,6 +187,11 @@ class HouseLink:
                     if msg["event"] == "who":
                         self._take(msg)
                         self.on_change()
+                    elif msg["event"] == "chat":
+                        entry = {k: msg.get(k) for k in ("who", "text", "time", "ai", "friend")}
+                        self.chat.append(entry)
+                        del self.chat[:-100]
+                        self.on_chat(entry)
                     elif msg["event"] == "settle":
                         self.on_settle(float(msg.get("net") or 0), str(msg.get("note") or ""))
                     elif msg["event"] == "closing":

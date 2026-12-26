@@ -88,6 +88,7 @@ class TableServer:
         # 2.0: the House seats AI players at shared tables: shared_hook(agent, table) seats them and returns
         # (RemoteTable, leave function); raises ValueError if the table is full
         self.shared_hook: Optional[Callable] = None
+        self.chat_hook: Optional[Callable[[str, str], None]] = None   # 2.2: the House's public chat room
         self.agents: Dict[str, Agent] = {}
         self.lock = threading.RLock()
         self.cond = threading.Condition(self.lock)
@@ -563,7 +564,17 @@ class TableServer:
                 if other is not agent and other.status == "seated":
                     other.events.append(f"{agent.label}: {text}")
             self.cond.notify_all()
+        if self.chat_hook is not None:
+            self.chat_hook(agent.label, text)
         return {"ok": True}
+
+    def hear(self, who: str, text: str) -> None:
+        """Someone spoke in the casino's public chat room: seated Claude players hear it in `since`."""
+        with self.cond:
+            for a in self.agents.values():
+                if a.status == "seated":
+                    a.events.append(f"(casino chat) {who}: {text}")
+            self.cond.notify_all()
 
     def op_leave(self, agent: Agent) -> dict:
         with self.cond:

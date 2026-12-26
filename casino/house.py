@@ -52,6 +52,9 @@ class _LiveSettings:
         return self._load()[key]
 
 GUEST_PORT = 47100
+CHAT_MAX = 200          # characters in one chat message
+CHAT_KEEP = 100         # messages the chat room remembers (the House forgets them when it closes)
+CHAT_GAP_S = 0.5        # one message per person this often
 JOIN_ALPHABET = "ACDEFGHJKMNPQRTUVWXY34679"     # no look-alikes (0/O, 1/I/L, 2/Z, 5/S, 8/B)
 MAX_FAILS, LOCKOUT_S = 5, 300.0
 RESUME_S = 120.0            # a dropped friend's session waits this long for them to come back
@@ -157,6 +160,8 @@ class House:
         self.code = new_join_code()
         self.lock = threading.RLock()
         self.presence: Dict[str, Presence] = {}
+        self.chat: List[dict] = []                   # 2.2: the casino's public chat room, newest last
+        self._chat_at: Dict[str, float] = {}         # session -> when they last spoke (a little flood guard)
         self.seats: Dict[str, Seat] = {}
         self._fails: Dict[str, list] = {}
         self._control = None
@@ -228,6 +233,7 @@ class House:
                               log=lambda m: self.log(_plain(m)), wake=self._broadcast_who)
         self.ai.host = "the host"
         self.ai.shared_hook = self._seat_ai
+        self.ai.chat_hook = lambda label, text: self.post_chat(label, text, ai=True)   # their say() is heard casino-wide
         try:
             self.ai.start()
         except OSError as err:
@@ -399,6 +405,15 @@ class House:
             return {"people": self._who()}
         if op == "info":
             return self._info(me)
+        if op == "chat":
+            if not me.name:
+                raise ValueError("sign in first")
+            now = time.monotonic()
+            if now - self._chat_at.get(me.sid, 0.0) < CHAT_GAP_S:
+                raise ValueError("slow down a little")
+            self._chat_at[me.sid] = now
+            self.post_chat(me.name, str(args.get("text") or ""), friend=me.role == "guest")
+            return {}
         if me.role != "local":
             raise ValueError("only the host can do that")
         if op == "approve":
@@ -580,7 +595,8 @@ class House:
 
     def _info(self, me: Optional[Presence]) -> dict:
         return {"session": me.sid if me else None, "join": self.join_line(), "code": show_code(self.code),
-                "people": self._who(), "pid": os.getpid(), "tables": self._tables_info(), **self._agents()}
+                "people": self._who(), "pid": os.getpid(), "tables": self._tables_info(),
+                "chat": list(self.chat), **self._agents()}
 
     def _agents(self) -> dict:
         '''Claude players, for the Players panel, and the joins waiting for the host's OK.'''
@@ -595,6 +611,21 @@ class House:
         return {"agents": [[a.label, a.profile.balance, where(a)] for a in ai.players()],
                 "pending": [{"id": a.id, "label": a.label, "new": a.new, "balance": a.profile.balance,
                              "table": ai.table_name(a.table_id)} for a in ai.pending()]}
+
+    def post_chat(self, who: str, text: str, ai: bool = False, friend: bool = False) -> None:
+        """Say something in the public chat room: everyone in the casino hears it, wherever they are."""
+        text = " ".join(str(text).split())[:CHAT_MAX]
+        if not text:
+            return
+        msg = {"who": who, "text": text, "time": time.time(), "ai": ai, "friend": friend}
+        with self.lock:
+            self.chat.append(msg)
+            del self.chat[:-CHAT_KEEP]
+            presences = list(self.presence.values())
+        for p in presences:
+            p.send({"event": "chat", **msg})
+        if not ai and getattr(self, "ai", None) is not None:
+            self.ai.hear(who, text)
 
     def _broadcast_who(self) -> None:
         msg = {"event": "who", "people": self._who(), "tables": self._tables_info(), **self._agents()}

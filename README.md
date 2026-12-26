@@ -395,6 +395,9 @@ The current release is **1.4.0**. See the [changelog](CHANGELOG.md) for what's i
 | ✅ | 1.4: friends at your table from their own computers on your home network (preview) |
 | ✅ | 2.0: a shared casino on your computer: everyone gets the full interface, tables run with or without you, and anyone can hop between them ([plan](docs/plans/2.0-shared-casino.md)) |
 | ✅ | 2.2: Coin Pusher, a shared machine everyone drops coins into |
+| ⬜ | 2.3: a living casino: background players who come and go with the time of day, and watching a full table until a seat opens |
+| ⬜ | 2.4: the prize counter: a claw machine, prizes and trophies to buy, and name styles |
+| ⬜ | 2.5: languages: English, German (Deutsch), Chinese (中文, simplified) and Russian (Русский), across the casino and every game |
 | ⬜ | More games: keno, three card poker, sic bo… |
 | ⬜ | Richer per-game results in Stats |
 

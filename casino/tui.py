@@ -348,6 +348,16 @@ class _LogView:
                     title_align="left", border_style="grey42", height=height, box=box.ROUNDED)
 
 
+class _ChatView:
+    '''The chat panel (casino/chat.py), sized to whatever region the layout gives it.'''
+
+    def __init__(self, room):
+        self.room = room
+
+    def __rich_console__(self, console, options):
+        yield self.room.panel(options.max_width, options.height or console.height)
+
+
 class RichUI(BaseUI):
     interactive = True
 
@@ -447,9 +457,14 @@ class RichUI(BaseUI):
             while not select.select([sys.stdin], [], [], 0.25)[0]:
                 if wake():
                     return WAKE
-        key = self._keys.read()
-        self._flash = None
-        return key
+        while True:
+            key = self._keys.read()
+            self._flash = None
+            room = getattr(self, "chat", None)
+            if room is not None and room.key(key):       # 2.2: ` and whatever's typed into the chat
+                self.refresh()
+                continue
+            return key
 
     def choose(self, prompt: str, options: Sequence[Option], default: Optional[str] = None, wake=None) -> str:
         '''Wait for one of `options`. With `wake`, returns WAKE early when wake() becomes true.'''
@@ -526,7 +541,11 @@ class RichUI(BaseUI):
             main = self._lobby()
 
         log_view = _LogView(list(self._log), "Casino Floor")
-        if self._overlay is not None or self._inline_log:   # full-screen pages get the whole body
+        room = getattr(self, "chat", None)
+        chatting = room is not None and room.visible and self._overlay is None
+        if chatting and not side:                            # narrow: the chat takes a column on the right
+            body.split_row(Layout(main, name="main"), Layout(_ChatView(room), name="chat", size=30))
+        elif self._overlay is not None or self._inline_log:   # full-screen pages get the whole body
             body.update(main)
         elif side:
             side_view = self._side(height - 7) if self.player is not None else log_view
@@ -546,6 +565,9 @@ class RichUI(BaseUI):
             info.append("   ")
             info.append(money(p.balance), "bold green" if p.balance > 0 else "bold red")
             info.append(f"   {p.total_sessions} game{'s' if p.total_sessions != 1 else ''} this visit")
+            room = getattr(self, "chat", None)
+            if room is not None and room.unread and not room.visible:
+                info.append(f"   💬 {room.unread}", "bold gold1")
         grid.add_row(title_text(), info)
         return Panel(grid, box=box.HEAVY, border_style="gold1")
 
@@ -692,7 +714,8 @@ class RichUI(BaseUI):
         layout.split_column(
             Layout(Panel(Group(*parts), title="[bold gold1]Wallet[/]", border_style="grey42", box=box.ROUNDED),
                    size=min(n_lines + 2, max(6, height // 2))),
-            Layout(_LogView(list(self._log), "Casino Floor")),
+            Layout(_ChatView(self.chat) if getattr(self, "chat", None) is not None and self.chat.visible
+                   else _LogView(list(self._log), "Casino Floor")),
         )
         return layout
 

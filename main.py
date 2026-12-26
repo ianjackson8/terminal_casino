@@ -6,8 +6,10 @@ Author: Ian Jackson
 
 import json
 import os
+import shutil
 import sys
 import time
+from contextlib import contextmanager
 from pathlib import Path
 
 from rich.padding import Padding
@@ -16,7 +18,7 @@ from rich.text import Text
 
 from casino import __version__
 from casino.bundle import ensure_games, load_lock, needed
-from casino import achievements, appearance, bar, loanshark
+from casino import achievements, appearance, bar, chat, loanshark
 from casino.carousel import Lobby
 from casino.loader import discover_plugins
 from casino.pages import intro_page, settings_page, stats_page
@@ -194,7 +196,8 @@ def run_table(ui, table, player: Player, server: TableServer = None, house: Hous
         kwargs = {"table": table.to_run_arg()} if plugin.accepts_table else {}
         if remote is not None:
             kwargs["remote"] = remote            # AI players at this table (GAME_SPEC §3.6)
-        result = plugin.run(player.name, player.balance, **kwargs)
+        with chat_over_game(ui, keys=True):
+            result = plugin.run(player.name, player.balance, **kwargs)
         balance, trophies = achievements.split_result(result)
         player.balance = max(0.0, balance)
     except (KeyboardInterrupt, EOFError):
@@ -260,6 +263,9 @@ def run_shared_table(ui, table, player: Player, house: HouseLink) -> bool:
     resized = [False]
     old_winch = signal.signal(signal.SIGWINCH, lambda *_: resized.__setitem__(0, True))
     out = sys.stdout.buffer
+    over = chat_over_game(ui)
+    over.__enter__()
+    room = getattr(ui, "chat", None)
     try:
         while reason is None:
             try:
@@ -273,6 +279,8 @@ def run_shared_table(ui, table, player: Player, house: HouseLink) -> bool:
                 ready, _, _ = select.select([link.sock, fd], [], [], 0.25)
                 if fd in ready:
                     data = os.read(fd, 1024)
+                    if data and room is not None:
+                        data = room.filter_keys(data)
                     if data:
                         link.send(b"k", data)
                 if link.sock in ready:
@@ -303,6 +311,7 @@ def run_shared_table(ui, table, player: Player, house: HouseLink) -> bool:
                 else:
                     reason = "walked away"
     finally:
+        over.__exit__(None, None, None)
         signal.signal(signal.SIGWINCH, old_winch)
         termios.tcsetattr(fd, termios.TCSADRAIN, saved)
         link.close()
@@ -330,7 +339,7 @@ def can_rebuy(player: Player, tables: list, settings: dict) -> bool:
     return player.balance < max(cheapest, 0.01)
 
 
-def lobby_options(lobby, rebuy: bool, autosave: bool, in_debt: bool = False) -> list:
+def lobby_options(lobby, rebuy: bool, autosave: bool, in_debt: bool = False, chat: bool = False) -> list:
     options = []
     if len(lobby.games) > 1:
         options += [(("left", "h"), "left", ""), (("right", "l"), "right", "Game")]
@@ -345,6 +354,8 @@ def lobby_options(lobby, rebuy: bool, autosave: bool, in_debt: bool = False) -> 
     if in_debt:
         options.append(("p", "pay", "Pay Vinnie"))
     options += [("b", "bar", "Bar"), ("s", "stats", "Stats"), ("g", "settings", "Settings"), ("?", "help", None)]
+    if chat:
+        options.append(("`", "chat", "Chat"))        # the UI's key reader handles it (casino/chat.py)
     if not autosave:
         options.append(("w", "save", "Save"))
     options.append((("q", "esc"), "quit", "Cash out"))
@@ -395,7 +406,7 @@ def lobby_loop(ui, all_plugins: list, settings: dict, store: ProfileStore, playe
             approve_joins(ui, house)
             continue
         action = ui.choose("[bold red]Out of chips[/]" if rebuy else "[bold]Lobby[/]",
-                           lobby_options(lobby, rebuy, autosave, in_debt),
+                           lobby_options(lobby, rebuy, autosave, in_debt, chat=getattr(ui, "chat", None) is not None),
                            wake=(lambda: bool(house.pending)) if house is not None and not friend else None)
         if action == WAKE:
             continue
@@ -505,6 +516,50 @@ def show_players(ui, house: HouseLink = None, friend: bool = False) -> None:
         house.on_change = ui.refresh
 
 
+def start_chat(ui, house: HouseLink, player: Player) -> None:
+    '''2.2: the casino's public chat room. ` opens it, in the lobby (the UI draws it) and at every table (an
+    overlay paints it over the game).'''
+    room = chat.Chat(player.name, lambda: house.chat, house.say)
+    ui.chat = room
+    ui.chat_overlay = chat.Overlay(room)
+
+    def heard(msg: dict) -> None:
+        room.heard(msg)
+        if ui.chat_overlay.active:
+            ui.chat_overlay.repaint()
+        else:
+            ui.refresh()
+    house.on_chat = heard
+    room.on_change = lambda: ui.chat_overlay.repaint() if ui.chat_overlay.active else ui.refresh()
+
+
+@contextmanager
+def chat_over_game(ui, keys: bool = False):
+    '''While a game has the screen: paint the chat over it. `keys`: the game reads the terminal itself
+    (personal machines), so put the chat's key filter in front of stdin.'''
+    overlay = getattr(ui, "chat_overlay", None)
+    if overlay is None or not appearance.set_overlay(overlay):
+        yield None
+        return
+    shim = None
+    try:
+        cols, rows = shutil.get_terminal_size((80, 24))
+        overlay.screen.resize(cols, rows)
+        overlay.screen.clear()
+        overlay.active = True
+        if keys and os.name != "nt":
+            try:
+                shim = chat.KeyShim(ui.chat).__enter__()
+            except OSError:
+                shim = None
+        yield overlay
+    finally:
+        if shim is not None:
+            shim.__exit__(None, None, None)
+        overlay.stop()
+        appearance.set_overlay(None)
+
+
 def announce_friends(ui, house: HouseLink, reload: bool = False) -> None:
     '''Say where friends join (python main.py --join); after a Settings change, reopen the port first.'''
     if reload:
@@ -592,6 +647,7 @@ def main() -> None:
             house.on_settle = lambda net, note: (setattr(player, "balance", max(0.0, player.balance + net)),
                                                  setattr(player, "dirty", True),
                                                  ui.log(f"[grey62]A round you left settled: {net:+,.2f}[/]"))
+            start_chat(ui, house, player)
         lobby_loop(ui, all_plugins, settings, store, player, server, house, friend)
     except (KeyboardInterrupt, EOFError):
         if player is not None and settings.get("autosave", True) and player.dirty:

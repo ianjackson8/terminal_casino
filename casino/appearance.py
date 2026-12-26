@@ -22,6 +22,7 @@ Author: Ian Jackson
 from __future__ import annotations
 
 import codecs
+import threading
 import colorsys
 import os
 import re
@@ -251,12 +252,43 @@ class FilteredStdout:
     def __init__(self, real, flt: ColorFilter):
         self._real, self.filter = real, flt
         self.buffer = _Buffer(self)
+        self.overlay = None                  # 2.2: casino.chat.Overlay while a game has the screen
+        self._lock = threading.RLock()
 
     def write(self, text: str) -> int:
-        out = self.filter.feed(text)
-        if out:
-            self._real.buffer.write(out.encode("utf-8", "replace"))
+        with self._lock:
+            out = self.filter.feed(text)
+            ov = self.overlay
+            if ov is not None and ov.active:
+                ov.tap(text)
+                extra = ov.paint()
+                if extra:
+                    out += self._side(extra)
+            if out:
+                self._real.buffer.write(out.encode("utf-8", "replace"))
         return len(text)
+
+    def overlay_now(self) -> None:
+        """Draw the overlay outside a game write (a chat message came in)."""
+        with self._lock:
+            ov = self.overlay
+            if ov is None or not ov.active:
+                return
+            extra = ov.paint()
+            if extra:
+                self._real.buffer.write(self._side(extra).encode("utf-8", "replace"))
+                self._real.flush()
+
+    def _side(self, extra: str) -> str:
+        """Filter text drawn beside the game's own (wrapped in DECSC/DECRC) without disturbing the state the
+        game's stream is in: its colours, and any half-arrived escape it's in the middle of."""
+        f = self.filter
+        state = (f.fg, f.bg, dict(f.attrs), f._held)
+        f._held = ""
+        try:
+            return f.feed(extra)
+        finally:
+            f.fg, f.bg, f.attrs, f._held = state
 
     def flush(self) -> None:
         self._real.flush()
@@ -357,6 +389,21 @@ def install(choice: str = "auto", background=None) -> FilteredStdout:
     else:
         _installed.set_mode(resolve(choice, background))
     return _installed
+
+
+def overlay_write(overlay) -> None:
+    """The chat overlay wants to draw now."""
+    if _installed is not None and _installed.overlay is overlay:
+        _installed.overlay_now()
+
+
+def set_overlay(overlay) -> bool:
+    """Paint `overlay` over whatever games write from now on (None stops). False without the wrapper."""
+    if _installed is None:
+        return False
+    with _installed._lock:
+        _installed.overlay = overlay
+    return True
 
 
 def apply(choice: str) -> None:

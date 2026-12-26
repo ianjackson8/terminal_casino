@@ -32,6 +32,12 @@ versioned on its own (see the table under each release); `docs/GAME_SPEC.md` has
 - Seat counts follow a table's own seat limit (Heads-Up shows 2), and show who's waiting (#13).
 - Typing "nan" as an amount (paying Vinnie, sending money, Settings) broke the balance (#4).
 - Claude players could borrow from Vinnie while they still had chips, and when the loan shark was off (#12).
+- At 80x24 the lobby footer cut off Settings and Cash out; the keys now take both lines when they need them (#8).
+- Stats: "This visit → Best table" showed a lifetime figure (#10).
+- A Claude player that had gone quiet at a table kept the House (and the friends' port) open after everyone
+  left (#23).
+- Small things: a soda counts for the "order a drink" trophy, the help page says "You have" on later visits,
+  and a friend's Settings no longer shows the host's profiles or a Delete key (#22, #24).
 
 ## [2.1.0] — 2026-12-25
 

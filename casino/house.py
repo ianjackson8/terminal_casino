@@ -276,11 +276,15 @@ class House:
                 self._reap()
                 now = time.monotonic()
                 with self.lock:
-                    busy = bool(self.presence or self.seats or self.shared)
-                    for seat in list(self.seats.values()):
-                        if seat.sock is None and seat.dropped_at and now - seat.dropped_at > RESUME_S:
-                            self.log(f"{seat.sid}: never came back; closing their session")
-                            self._end_seat(seat)
+                    # people keep the House open; Claude players alone don't (one that's gone quiet would keep
+                    # it open for ever, #23): the House closes and their tables stand them up
+                    people_at_tables = any(st.house.people for st in self.shared.values())
+                    busy = bool(self.presence or self.seats or people_at_tables)
+                    gone = [seat for seat in self.seats.values()
+                            if seat.sock is None and seat.dropped_at and now - seat.dropped_at > RESUME_S]
+                for seat in gone:                                # outside the lock: closing a pty can block
+                    self.log(f"{seat.sid}: never came back; closing their session")
+                    self._end_seat(seat)
                 if busy:
                     self._last_busy, self._ever_busy = now, True
                 elif self.auto and now - self._last_busy > (AUTO_IDLE_S if self._ever_busy else AUTO_FIRST_S):

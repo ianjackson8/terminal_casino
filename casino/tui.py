@@ -602,6 +602,10 @@ class RichUI(BaseUI):
             lines.append(line)
         if not lines:
             lines.append(Text(""))
+        if len(lines) == 2 and lines[0] is not None and self._prompt is not None:
+            room = max(10, self.console.size.width - 4)
+            if lines[-1].cell_len > room and not self._flash:    # the keys need both lines (80x24, #8)
+                lines = lines[-1:]
         return Panel(Group(*lines[-2:]), box=box.ROUNDED, border_style="grey42",
                      subtitle="[grey50]Ctrl-C cashes out[/]", subtitle_align="right")
 

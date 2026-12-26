@@ -198,10 +198,10 @@ def visit(ui, player, on_drink=None) -> None:
 def _pour(player, buzz: int, name: str, price: float) -> None:
     p = player.profile
     p.buzz = max(0, min(MAX_BUZZ, p.buzz + buzz))
-    if buzz > 0:
+    if buzz > 0 or price:                     # a soda's an order too (the "order a drink" trophy, #22)
         p.drinks += 1
-        if price:
-            player.drinks_this_round += 1
+    if buzz > 0 and price:
+        player.drinks_this_round += 1
     if price:
         p.balance = round(p.balance - price, 2)
         p._log_money(f"Bar · {name}", -price)

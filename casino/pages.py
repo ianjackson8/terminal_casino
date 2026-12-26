@@ -132,6 +132,11 @@ def _kv(rows) -> Table:
     return t
 
 
+class _Net:
+    def __init__(self, net: float):
+        self.net = net
+
+
 def _overview(player, width: int, height: int):
     p = player.profile
     lifetime = _kv([
@@ -155,7 +160,11 @@ def _overview(player, width: int, height: int):
         ("Games", str(player.total_sessions)),
         ("Time here", duration(time.time() - player.started)),
     ])
-    best_game = max(p.games.items(), key=lambda kv: kv[1].net, default=None)
+    visit: dict = {}                                   # this visit only (#10): the profile's history since we sat down
+    for h in p.history:
+        if h.get("t", 0) >= getattr(player, "started", 0) and h.get("game"):
+            visit[h["game"]] = visit.get(h["game"], 0.0) + float(h.get("delta") or 0)
+    best_game = max(((k, _Net(v)) for k, v in visit.items()), key=lambda kv: kv[1].net, default=None)
     if best_game and best_game[1].net > 0:
         session.add_row("", "")
         session.add_row("Best table", Text(f"{best_game[0]} {signed_money(best_game[1].net)}", "bold green"))
@@ -373,14 +382,16 @@ def intro_page(ui, player, settings: dict) -> None:
         Text.assemble(("Welcome to the floor, ", "bold"), (player.name, "bold cyan"), (".", "bold")),
         Text(""),
         section("One wallet, every table",
-                f"You start with [green]{money(player.balance)}[/]. It goes with you to every game, and "
+                (f"You have [green]{money(player.balance)}[/]. " if getattr(player, "returning", False) or
+                 player.profile.sessions > 1 else f"You start with [green]{money(player.balance)}[/]. ")
+                + "It goes with you to every game, and "
                 "every table has its own stakes. A round is one visit to a table."),
         section("The bar",
                 f"{bar.BARTENDER} pours. A drink or two makes you a little luckier: now and then a win pays a "
                 "small bonus. Too many and luck turns bad, and you start dropping chips. Drinks wear off as "
                 "you play."),
         section("Run dry?",
-                f"There's no rebuy. {loanshark.NAME} will lend you [green]{amount}[/], but he wants it back "
+                f"{loanshark.NAME} will lend you [green]{amount}[/], but he wants it back "
                 "on time, with interest. You don't want to be late."),
         section("Trophies and the leaderboard",
                 "Earn trophies as you play, and climb the leaderboard by lifetime net. Both are in Stats."),
@@ -647,6 +658,8 @@ def settings_page(ui, settings: dict, all_plugins: list, store, current: Optiona
                 section = new
             lines.append((idx, None))
         for empty, title, msg in (("game", "TABLES", "  no games installed in plugins/"), ("profile", "PROFILES", "  none yet")):
+            if friend and empty == "profile":                # profiles are the host's (#24)
+                continue
             if not any(k == empty for k, _ in items):
                 lines += [(None, ""), (None, title), (None, msg)]
         preview = option_preview(items[cursor], width) if 0 <= cursor < len(items) else None
@@ -758,7 +771,7 @@ def settings_page(ui, settings: dict, all_plugins: list, store, current: Optiona
         (("left", "h"), "left", None), (("right", "l"), "right", None),            # step a game option
         ("r", "reset", None),
         ("a", "add", None), ("e", "edit_table", None), ("d", "duplicate", None),   # shown in the row hints
-        ("x", "delete", "Delete"),
+        ("x", "delete", None if friend else "Delete"),               # a friend can't delete anything (#24)
         ("s", "save", "Save"),
         (("esc", "q"), "cancel", "Cancel"),
     ]
